@@ -1,7 +1,10 @@
 import axios from 'axios'
 
+// Em dev usa /api (proxy Vite → sem CORS). Em produção usa a URL real da variável de ambiente.
+const baseURL = import.meta.env.DEV ? '/api' : import.meta.env.VITE_API_URL
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL,
+  baseURL,
   headers: {
     'Content-Type': 'application/json',
   },

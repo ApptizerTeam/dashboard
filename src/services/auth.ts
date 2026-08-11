@@ -9,6 +9,8 @@ export interface User {
   id: string
   role: string
   restaurant_id: string | null
+  email?: string
+  name?: string
 }
 
 export interface LoginResponse {
@@ -23,4 +25,17 @@ export async function login(credentials: LoginCredentials): Promise<LoginRespons
 
 export async function logout(): Promise<void> {
   await api.post('/auth/logout')
+}
+
+export async function acceptInvite(
+  token: string,
+  email: string,
+  password: string
+): Promise<LoginResponse> {
+  const { data } = await api.post<LoginResponse>('/auth/accept-invite', {
+    token,
+    email,
+    password,
+  })
+  return data
 }
