@@ -5,7 +5,6 @@ import { Sidebar } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
 
 const SIDEBAR_OPEN_W = 240   // w-60 em px
-const SIDEBAR_CLOSED_W = 64  // w-16 em px
 const HEADER_H = 56          // h-14 em px
 
 export default function Dashboard() {
