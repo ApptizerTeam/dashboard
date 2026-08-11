@@ -45,12 +45,16 @@ export async function updateMyRestaurant(
   return data.restaurant
 }
 
-export interface RestaurantHours {
-  id?: string
-  restaurant_id?: string
-  channel: string
+export interface RestaurantDayHours {
+  weekday: number
+  is_closed: boolean
   open_time: string
   close_time: string
+}
+
+export interface RestaurantHours {
+  channel: string
+  days: RestaurantDayHours[]
 }
 
 export async function getMyRestaurantHours(): Promise<RestaurantHours> {
@@ -59,8 +63,7 @@ export async function getMyRestaurantHours(): Promise<RestaurantHours> {
 }
 
 export async function updateMyRestaurantHours(payload: {
-  open_time: string
-  close_time: string
+  days: RestaurantDayHours[]
   channel?: 'presencial'
 }): Promise<RestaurantHours> {
   const { data } = await api.put<{ hours: RestaurantHours }>(

@@ -7,7 +7,7 @@ import {
 } from '@/components/layout/NotificationsPanel'
 import { UserMenu } from '@/components/layout/UserMenu'
 import { getDisplayName } from '@/lib/user'
-import { isStoreOpen } from '@/lib/store-status'
+import { isStoreOpenToday } from '@/lib/store-status'
 import { getMyRestaurantHours } from '@/services/restaurant'
 import { cn } from '@/lib/utils'
 
@@ -73,16 +73,14 @@ export function Header() {
     }
 
     let cancelled = false
-    let openTime = '12:30'
-    let closeTime = '23:00'
+    let days: Awaited<ReturnType<typeof getMyRestaurantHours>>['days'] = []
 
     async function loadHours() {
       try {
         const hours = await getMyRestaurantHours()
         if (cancelled) return
-        openTime = hours.open_time
-        closeTime = hours.close_time
-        setStoreOpen(isStoreOpen(openTime, closeTime))
+        days = hours.days
+        setStoreOpen(isStoreOpenToday(days))
       } catch {
         if (!cancelled) setStoreOpen(false)
       }
@@ -96,7 +94,7 @@ export function Header() {
     window.addEventListener('store-hours-updated', onHoursUpdated)
 
     const interval = window.setInterval(() => {
-      setStoreOpen(isStoreOpen(openTime, closeTime))
+      if (days.length > 0) setStoreOpen(isStoreOpenToday(days))
     }, 60_000)
 
     return () => {

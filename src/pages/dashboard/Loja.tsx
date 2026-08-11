@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
-import { Copy, Check, MapPin, HelpCircle, Store, ChevronDown, X, Clock, Search, User, MoreVertical, ChevronLeft, ChevronRight, Filter } from 'lucide-react'
+import { Copy, Check, MapPin, HelpCircle, Store, ChevronDown, Clock, Search, User, MoreVertical, ChevronLeft, ChevronRight, Filter } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { cn } from '@/lib/utils'
-import { getMyRestaurant, updateMyRestaurant, getMyRestaurantHours, updateMyRestaurantHours } from '@/services/restaurant'
+import { getMyRestaurant, updateMyRestaurant, getMyRestaurantHours, updateMyRestaurantHours, type RestaurantDayHours } from '@/services/restaurant'
 import { toast } from '@/lib/toast'
+import { isStoreOpenToday } from '@/lib/store-status'
 
 const TABS = [
   { slug: 'sobre', label: 'Sobre a Loja' },
@@ -342,12 +343,33 @@ function Equipe() {
   )
 }
 
+const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const
+
+const WEEKDAY_LABELS: Record<number, string> = {
+  0: 'Domingo',
+  1: 'Segunda-feira',
+  2: 'Terça-feira',
+  3: 'Quarta-feira',
+  4: 'Quinta-feira',
+  5: 'Sexta-feira',
+  6: 'Sábado',
+}
+
+function defaultDays(): RestaurantDayHours[] {
+  return Array.from({ length: 7 }, (_, weekday) => ({
+    weekday,
+    is_closed: false,
+    open_time: '12:30',
+    close_time: '23:00',
+  }))
+}
+
 function Horarios() {
-  const [from, setFrom] = useState('12:30')
-  const [until, setUntil] = useState('23:00')
-  const [infoOpen, setInfoOpen] = useState(true)
+  const [days, setDays] = useState<RestaurantDayHours[]>(defaultDays)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const todayWeekday = new Date().getDay()
+  const storeOpenNow = useMemo(() => isStoreOpenToday(days), [days])
 
   useEffect(() => {
     let cancelled = false
@@ -357,8 +379,7 @@ function Horarios() {
       try {
         const hours = await getMyRestaurantHours()
         if (cancelled) return
-        setFrom(hours.open_time.slice(0, 5))
-        setUntil(hours.close_time.slice(0, 5))
+        setDays(hours.days)
       } catch {
         if (!cancelled) {
           toast.error('Não foi possível carregar os horários.')
@@ -374,25 +395,43 @@ function Horarios() {
     }
   }, [])
 
+  function updateDay(weekday: number, patch: Partial<RestaurantDayHours>) {
+    setDays((prev) =>
+      prev.map((day) => (day.weekday === weekday ? { ...day, ...patch } : day))
+    )
+  }
+
+  function applyMondayToAll() {
+    const monday = days.find((day) => day.weekday === 1)
+    if (!monday) return
+    setDays((prev) =>
+      prev.map((day) => ({
+        ...day,
+        is_closed: monday.is_closed,
+        open_time: monday.open_time,
+        close_time: monday.close_time,
+      }))
+    )
+    toast.success('Horário da segunda aplicado a todos os dias.')
+  }
+
   async function handleSave() {
-    if (!from || !until) {
-      toast.error('Informe os horários de abertura e fechamento.')
-      return
-    }
-    if (from >= until) {
-      toast.error('O horário de abertura deve ser antes do fechamento.')
-      return
+    for (const day of days) {
+      if (!day.is_closed && day.open_time >= day.close_time) {
+        toast.error(
+          `Em ${WEEKDAY_LABELS[day.weekday]}, a abertura deve ser antes do fechamento.`
+        )
+        return
+      }
     }
 
     setSaving(true)
     try {
       const hours = await updateMyRestaurantHours({
-        open_time: from,
-        close_time: until,
+        days,
         channel: 'presencial',
       })
-      setFrom(hours.open_time.slice(0, 5))
-      setUntil(hours.close_time.slice(0, 5))
+      setDays(hours.days)
       toast.success('Horários salvos com sucesso.')
       window.dispatchEvent(new CustomEvent('store-hours-updated'))
     } catch {
@@ -404,72 +443,147 @@ function Horarios() {
 
   if (loading) {
     return (
-      <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center text-sm text-zinc-500">
+      <div className="rounded-xl border border-zinc-200/80 bg-white px-6 py-16 text-center text-sm text-zinc-500">
         Carregando horários...
       </div>
     )
   }
 
+  const orderedDays = WEEKDAY_ORDER.map(
+    (weekday) => days.find((day) => day.weekday === weekday)!
+  )
+
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
-      <div className="flex min-h-[420px] flex-col lg:flex-row">
-        {/* Conteúdo principal */}
-        <div className="flex flex-1 flex-col p-6">
-          <div className="flex-1 space-y-6">
-            <h3 className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-              Atendimento presencial
-            </h3>
-
-            <div className="space-y-2">
-              <p className="text-sm text-zinc-700">Horário</p>
-              <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-700">
-                <span>Das</span>
-                <TimeField value={from} onChange={setFrom} ariaLabel="Horário de abertura" />
-                <span>até</span>
-                <TimeField value={until} onChange={setUntil} ariaLabel="Horário de fechamento" />
-              </div>
-            </div>
-          </div>
-
-          <div className="flex justify-end pt-6">
-            <Button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="h-10 cursor-pointer bg-indigo-600 px-5 text-white hover:bg-indigo-700"
-            >
-              {saving ? 'Salvando...' : 'Salvar horários'}
-            </Button>
-          </div>
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-zinc-900">
+            Funcionamento semanal
+          </h2>
+          <p className="mt-1 text-sm text-zinc-500">
+            Defina abertura e fechamento por dia — no padrão dos apps de delivery e PDV.
+          </p>
         </div>
+        <div
+          className={cn(
+            'inline-flex w-fit items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium',
+            storeOpenNow
+              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+              : 'bg-zinc-100 text-zinc-600 ring-1 ring-zinc-200'
+          )}
+        >
+          <span
+            className={cn(
+              'h-1.5 w-1.5 rounded-full',
+              storeOpenNow ? 'bg-emerald-500' : 'bg-zinc-400'
+            )}
+          />
+          {storeOpenNow ? 'Aberta agora' : 'Fechada agora'}
+        </div>
+      </div>
 
-        {/* Painel lateral de ajuda */}
-        {infoOpen && (
-          <aside className="w-full border-t border-zinc-100 bg-white p-6 lg:w-72 lg:shrink-0 lg:border-t-0 lg:border-l">
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <h3 className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-                Horários de funcionamento
-              </h3>
-              <button
-                type="button"
-                onClick={() => setInfoOpen(false)}
-                className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
-                aria-label="Fechar painel"
+      <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white">
+        <ul className="divide-y divide-zinc-100">
+          {orderedDays.map((day) => {
+            const isToday = day.weekday === todayWeekday
+            return (
+              <li
+                key={day.weekday}
+                className={cn(
+                  'flex flex-col gap-3 px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5',
+                  isToday && 'bg-indigo-50/40'
+                )}
               >
-                <X size={16} />
-              </button>
-            </div>
-            <p className="text-sm font-semibold text-zinc-800">Atendimento presencial</p>
-            <p className="mt-0.5 text-sm text-zinc-600">
-              (Solução para tablet e autoatendimento)
-            </p>
-            <p className="mt-3 text-sm leading-relaxed text-zinc-500">
-              Configure o horário em que sua loja estará aberta para atendimento presencial.
-            </p>
-          </aside>
-        )}
+                <div className="flex min-w-[160px] items-center gap-3">
+                  <DayToggle
+                    checked={!day.is_closed}
+                    onChange={(open) => updateDay(day.weekday, { is_closed: !open })}
+                    label={`Abrir ${WEEKDAY_LABELS[day.weekday]}`}
+                  />
+                  <div>
+                    <p className="text-sm font-medium text-zinc-900">
+                      {WEEKDAY_LABELS[day.weekday]}
+                    </p>
+                    {isToday && (
+                      <p className="text-[11px] font-medium tracking-wide text-indigo-600 uppercase">
+                        Hoje
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {day.is_closed ? (
+                  <p className="text-sm text-zinc-400 sm:pr-1">Fechado</p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TimeField
+                      value={day.open_time}
+                      onChange={(open_time) => updateDay(day.weekday, { open_time })}
+                      ariaLabel={`Abertura ${WEEKDAY_LABELS[day.weekday]}`}
+                    />
+                    <span className="text-xs text-zinc-400">até</span>
+                    <TimeField
+                      value={day.close_time}
+                      onChange={(close_time) => updateDay(day.weekday, { close_time })}
+                      ariaLabel={`Fechamento ${WEEKDAY_LABELS[day.weekday]}`}
+                    />
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+
+        <div className="flex flex-col gap-3 border-t border-zinc-100 bg-zinc-50/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+          <button
+            type="button"
+            onClick={applyMondayToAll}
+            className="cursor-pointer text-left text-sm font-medium text-indigo-600 transition-colors hover:text-indigo-700"
+          >
+            Aplicar horário da segunda a todos
+          </button>
+          <Button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="h-10 cursor-pointer bg-indigo-600 px-5 text-white hover:bg-indigo-700"
+          >
+            {saving ? 'Salvando...' : 'Salvar horários'}
+          </Button>
+        </div>
       </div>
     </div>
+  )
+}
+
+function DayToggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        'relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors',
+        checked ? 'bg-indigo-600' : 'bg-zinc-300'
+      )}
+    >
+      <span
+        className={cn(
+          'absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform',
+          checked && 'translate-x-5'
+        )}
+      />
+    </button>
   )
 }
 
@@ -489,11 +603,11 @@ function TimeField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={ariaLabel}
-        className="h-10 w-[118px] cursor-pointer rounded-md border border-zinc-200 bg-white px-3 pr-9 text-sm text-zinc-800 shadow-sm outline-none focus-visible:ring-1 focus-visible:ring-ring [color-scheme:light] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
+        className="h-9 w-[7.25rem] cursor-pointer rounded-lg border border-zinc-200 bg-white px-3 pr-8 text-sm tabular-nums text-zinc-800 outline-none transition-shadow focus-visible:border-indigo-300 focus-visible:ring-2 focus-visible:ring-indigo-100 [color-scheme:light] [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:h-full [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-0"
       />
       <Clock
         size={14}
-        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400"
       />
     </div>
   )
