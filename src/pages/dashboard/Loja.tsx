@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, useParams } from 'react-router-dom'
-import { Copy, Check, MapPin, HelpCircle, Store, ChevronDown, Clock, Search, User, MoreVertical, ChevronLeft, ChevronRight, Filter } from 'lucide-react'
+import { Copy, Check, MapPin, HelpCircle, Store, ChevronDown, Clock, Filter } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { getMyRestaurant, updateMyRestaurant, getMyRestaurantHours, updateMyRestaurantHours, type RestaurantDayHours } from '@/services/restaurant'
 import { toast } from '@/lib/toast'
 import { isStoreOpenToday } from '@/lib/store-status'
+import Equipe from './Equipe'
 
 const TABS = [
   { slug: 'sobre', label: 'Sobre a Loja' },
@@ -180,164 +181,6 @@ function Historico() {
             </tr>
           </tbody>
         </table>
-      </div>
-    </div>
-  )
-}
-
-const MOCK_TEAM = [
-  {
-    id: '1',
-    name: 'Crunchy American Diner',
-    email: 'dinercrunchy@gmail.com',
-    role: 'Administrador',
-    status: 'Ativo' as const,
-  },
-]
-
-function Equipe() {
-  const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(10)
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return MOCK_TEAM
-    return MOCK_TEAM.filter(
-      (member) =>
-        member.name.toLowerCase().includes(q) ||
-        member.email.toLowerCase().includes(q) ||
-        member.role.toLowerCase().includes(q)
-    )
-  }, [query])
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / perPage))
-  const currentPage = Math.min(page, totalPages)
-  const pageItems = filtered.slice((currentPage - 1) * perPage, currentPage * perPage)
-
-  return (
-    <div className="space-y-4 rounded-lg border border-zinc-200 bg-white p-4 sm:p-6">
-      {/* Busca + convite */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-xs">
-          <Search
-            size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
-          />
-          <Input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setPage(1)
-            }}
-            placeholder="Buscar"
-            className="h-10 border-zinc-200 bg-white pl-9"
-          />
-        </div>
-        <Button
-          type="button"
-          className="h-10 cursor-pointer bg-blue-600 px-4 text-white hover:bg-blue-700"
-        >
-          Convidar pessoa
-        </Button>
-      </div>
-
-      {/* Tabela */}
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-left">
-          <thead>
-            <tr className="border-b border-zinc-100 text-sm text-zinc-500">
-              <th className="pb-3 pr-4 font-medium">Nome</th>
-              <th className="pb-3 pr-4 font-medium">Perfil</th>
-              <th className="pb-3 pr-4 font-medium">Status</th>
-              <th className="pb-3 font-medium">
-                <span className="sr-only">Ações</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {pageItems.map((member) => (
-              <tr key={member.id} className="border-b border-zinc-100 last:border-b-0">
-                <td className="py-4 pr-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-200">
-                      <User size={16} className="text-zinc-500" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-zinc-900">{member.name}</p>
-                      <p className="truncate text-sm text-zinc-400">{member.email}</p>
-                    </div>
-                  </div>
-                </td>
-                <td className="py-4 pr-4 text-sm text-blue-600">{member.role}</td>
-                <td className="py-4 pr-4">
-                  <span className="inline-flex rounded-full bg-emerald-400 px-2.5 py-0.5 text-xs font-medium text-white">
-                    {member.status}
-                  </span>
-                </td>
-                <td className="py-4 text-right">
-                  <button
-                    type="button"
-                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-50"
-                    aria-label={`Ações de ${member.name}`}
-                  >
-                    <MoreVertical size={16} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {pageItems.length === 0 && (
-              <tr>
-                <td colSpan={4} className="py-10 text-center text-sm text-zinc-400">
-                  Nenhum membro encontrado.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Paginação */}
-      <div className="flex items-center justify-end gap-2 pt-2">
-        <button
-          type="button"
-          disabled={currentPage <= 1}
-          onClick={() => setPage((p) => Math.max(1, p - 1))}
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
-          aria-label="Página anterior"
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-blue-500 px-2 text-sm font-medium text-blue-600">
-          {currentPage}
-        </span>
-        <button
-          type="button"
-          disabled={currentPage >= totalPages}
-          onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
-          aria-label="Próxima página"
-        >
-          <ChevronRight size={16} />
-        </button>
-        <div className="relative ml-1">
-          <select
-            value={perPage}
-            onChange={(e) => {
-              setPerPage(Number(e.target.value))
-              setPage(1)
-            }}
-            className="h-8 cursor-pointer appearance-none rounded-md border border-zinc-200 bg-white py-1 pl-2 pr-7 text-sm text-zinc-600 outline-none"
-          >
-            <option value={10}>10 / página</option>
-            <option value={25}>25 / página</option>
-            <option value={50}>50 / página</option>
-          </select>
-          <ChevronDown
-            size={12}
-            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400"
-          />
-        </div>
       </div>
     </div>
   )
