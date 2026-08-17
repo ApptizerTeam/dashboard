@@ -8,19 +8,22 @@ import {
   Search,
   User,
   X,
+  Lock,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { Tooltip } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/toast'
-import { isStoreManager, STORE_ROLE_LABELS, STORE_ROLE_PROFILES, type StoreRole } from '@/lib/roles'
+import { getApiErrorMessage } from '@/lib/api-error'
+import { STORE_ROLE_LABELS, STORE_ROLE_PROFILES, type StoreRole } from '@/lib/roles'
 import {
   deleteMyTeamMember,
   getMyTeam,
   updateMyTeamMember,
   type TeamMember as ApiTeamMember,
+  type TeamMemberActions,
 } from '@/services/restaurant'
-import { useAuth } from '@/hooks/useAuth'
 
 type MemberStatus = 'Ativo' | 'Inativo'
 
@@ -30,6 +33,7 @@ interface TeamMember {
   email: string
   role: StoreRole
   status: MemberStatus
+  actions: TeamMemberActions
 }
 
 function fromApi(member: ApiTeamMember): TeamMember {
@@ -39,15 +43,19 @@ function fromApi(member: ApiTeamMember): TeamMember {
     email: member.email,
     role: member.role,
     status: member.is_active ? 'Ativo' : 'Inativo',
+    actions: member.actions,
   }
+}
+
+function hasTeamActions(actions: TeamMemberActions): boolean {
+  return actions.change_role || actions.deactivate || actions.activate || actions.delete
 }
 
 type MenuState = { memberId: string; top: number; right: number } | null
 
 export default function Equipe() {
-  const { user } = useAuth()
-  const canManage = isStoreManager(user?.role)
   const [members, setMembers] = useState<TeamMember[]>([])
+  const [canInvite, setCanInvite] = useState(false)
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -67,7 +75,10 @@ export default function Equipe() {
       setLoading(true)
       try {
         const team = await getMyTeam()
-        if (!cancelled) setMembers(team.map(fromApi))
+        if (!cancelled) {
+          setMembers(team.members.map(fromApi))
+          setCanInvite(team.permissions.invite)
+        }
       } catch {
         if (!cancelled) toast.error('Não foi possível carregar a equipe.')
       } finally {
@@ -135,8 +146,8 @@ export default function Equipe() {
       )
       setPermissionMember(null)
       toast.success('Permissão atualizada.')
-    } catch {
-      toast.error('Não foi possível atualizar a permissão.')
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar a permissão.'))
     } finally {
       setSaving(false)
     }
@@ -161,11 +172,14 @@ export default function Equipe() {
         toast.success('Pessoa excluída.')
       }
       setConfirmAction(null)
-    } catch {
+    } catch (error) {
       toast.error(
-        type === 'delete'
-          ? 'Não foi possível excluir esta pessoa.'
-          : 'Não foi possível atualizar o status.'
+        getApiErrorMessage(
+          error,
+          type === 'delete'
+            ? 'Não foi possível excluir esta pessoa.'
+            : 'Não foi possível atualizar o status.'
+        )
       )
     } finally {
       setSaving(false)
@@ -200,7 +214,7 @@ export default function Equipe() {
         </div>
         <Button
           type="button"
-          disabled={!canManage}
+          disabled={!canInvite}
           className="h-10 cursor-pointer bg-blue-600 px-4 text-white hover:bg-blue-700"
         >
           Convidar pessoa
@@ -240,7 +254,7 @@ export default function Equipe() {
                   <StatusBadge status={member.status} />
                 </td>
                 <td className="py-4 text-right">
-                  {canManage && (
+                  {hasTeamActions(member.actions) && (
                     <button
                       type="button"
                       onClick={(event) => openMenu(event, member.id)}
@@ -410,33 +424,43 @@ function MemberActionsMenu({
 
   if (!member) return null
 
+  const { actions } = member
+  const canToggleStatus =
+    member.status === 'Ativo' ? actions.deactivate : actions.activate
+
   return createPortal(
     <div
       ref={ref}
       style={{ top, right }}
       className="fixed z-50 min-w-[188px] overflow-hidden rounded-md border border-zinc-200 bg-white py-1 shadow-lg"
     >
-      <button
-        type="button"
-        onClick={() => onChangePermissions(member)}
-        className="block w-full cursor-pointer px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-      >
-        Alterar permissões
-      </button>
-      <button
-        type="button"
-        onClick={() => onDeactivate(member)}
-        className="block w-full cursor-pointer px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-      >
-        {member.status === 'Ativo' ? 'Desativar pessoa' : 'Reativar pessoa'}
-      </button>
-      <button
-        type="button"
-        onClick={() => onDelete(member)}
-        className="block w-full cursor-pointer px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
-      >
-        Excluir pessoa
-      </button>
+      {actions.change_role && (
+        <button
+          type="button"
+          onClick={() => onChangePermissions(member)}
+          className="block w-full cursor-pointer px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+        >
+          Alterar permissões
+        </button>
+      )}
+      {canToggleStatus && (
+        <button
+          type="button"
+          onClick={() => onDeactivate(member)}
+          className="block w-full cursor-pointer px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+        >
+          {member.status === 'Ativo' ? 'Desativar pessoa' : 'Reativar pessoa'}
+        </button>
+      )}
+      {actions.delete && (
+        <button
+          type="button"
+          onClick={() => onDelete(member)}
+          className="block w-full cursor-pointer px-3 py-2 text-left text-sm text-zinc-700 hover:bg-zinc-50"
+        >
+          Excluir pessoa
+        </button>
+      )}
     </div>,
     document.body
   )
@@ -454,6 +478,8 @@ function PermissionModal({
   saving: boolean
 }) {
   const [selectedRole, setSelectedRole] = useState<StoreRole>(member.role)
+  const allowedRoles = member.actions.allowed_roles
+  const canSave = allowedRoles.includes(selectedRole) && selectedRole !== member.role
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
@@ -490,23 +516,15 @@ function PermissionModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto px-6 py-5">
+        <div className="overflow-y-auto overflow-x-hidden px-6 py-5">
           <div className="space-y-4">
             <div className="grid grid-cols-[140px_1fr] items-center gap-4">
               <span className="text-sm text-zinc-700">Nome</span>
-              <Input
-                readOnly
-                value={member.name}
-                className="h-10 cursor-default border-zinc-200 bg-zinc-50 text-zinc-700 shadow-none"
-              />
+              <ReadOnlyField value={member.name} />
             </div>
             <div className="grid grid-cols-[140px_1fr] items-center gap-4">
               <span className="text-sm text-zinc-700">E-mail</span>
-              <Input
-                readOnly
-                value={member.email}
-                className="h-10 cursor-default border-zinc-200 bg-zinc-50 text-zinc-500 shadow-none"
-              />
+              <ReadOnlyField value={member.email} />
             </div>
           </div>
 
@@ -515,11 +533,13 @@ function PermissionModal({
             <div className="space-y-2">
               {STORE_ROLE_PROFILES.map((profile) => {
                 const selected = selectedRole === profile.role
+                const disabled = !allowedRoles.includes(profile.role)
                 return (
                   <label
                     key={profile.role}
                     className={cn(
-                      'flex cursor-pointer gap-3 rounded-md border px-3 py-3 transition-colors',
+                      'flex gap-3 rounded-md border px-3 py-3 transition-colors',
+                      disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
                       selected
                         ? 'border-zinc-200 bg-zinc-100'
                         : 'border-zinc-200 bg-white hover:bg-zinc-50'
@@ -530,6 +550,7 @@ function PermissionModal({
                       name="permission-role"
                       value={profile.role}
                       checked={selected}
+                      disabled={disabled}
                       onChange={() => setSelectedRole(profile.role)}
                       className="mt-1 h-4 w-4 shrink-0 accent-indigo-600"
                     />
@@ -544,6 +565,9 @@ function PermissionModal({
                   </label>
                 )
               })}
+              {member.actions.message && (
+                <p className="pt-1 text-xs text-zinc-500">{member.actions.message}</p>
+              )}
             </div>
           </div>
         </div>
@@ -560,7 +584,7 @@ function PermissionModal({
           <Button
             type="button"
             onClick={() => onSave(selectedRole)}
-            disabled={saving}
+            disabled={saving || !canSave}
             className="h-10 cursor-pointer bg-indigo-600 px-6 text-white hover:bg-indigo-700"
           >
             {saving ? 'Salvando...' : 'OK'}
@@ -569,6 +593,26 @@ function PermissionModal({
       </div>
     </div>,
     document.body
+  )
+}
+
+function ReadOnlyField({ value }: { value: string }) {
+  return (
+    <div
+      aria-readonly="true"
+      className="flex h-10 min-w-0 items-center gap-2 overflow-hidden rounded-md border border-dashed border-zinc-300 bg-zinc-100 px-3 text-sm text-zinc-500"
+    >
+      <Tooltip content="Somente leitura">
+        <button
+          type="button"
+          className="inline-flex shrink-0 rounded p-0.5 text-zinc-400 outline-none hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-indigo-200"
+          aria-label="Somente leitura"
+        >
+          <Lock size={13} aria-hidden />
+        </button>
+      </Tooltip>
+      <span className="min-w-0 flex-1 select-text truncate">{value}</span>
+    </div>
   )
 }
 

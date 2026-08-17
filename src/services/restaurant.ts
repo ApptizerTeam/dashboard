@@ -73,17 +73,34 @@ export async function updateMyRestaurantHours(payload: {
   return data.hours
 }
 
+export interface TeamMemberActions {
+  change_role: boolean
+  allowed_roles: Array<'admin' | 'gerente' | 'operador'>
+  deactivate: boolean
+  activate: boolean
+  delete: boolean
+  message: string | null
+}
+
 export interface TeamMember {
   id: string
   name: string
   email: string
   role: 'admin' | 'gerente' | 'operador'
   is_active: boolean
+  actions: TeamMemberActions
 }
 
-export async function getMyTeam(): Promise<TeamMember[]> {
-  const { data } = await api.get<{ members: TeamMember[] }>('/restaurants/me/team')
-  return data.members
+export interface TeamListResult {
+  members: TeamMember[]
+  permissions: {
+    invite: boolean
+  }
+}
+
+export async function getMyTeam(): Promise<TeamListResult> {
+  const { data } = await api.get<TeamListResult>('/restaurants/me/team')
+  return data
 }
 
 export async function updateMyTeamMember(
