@@ -7,7 +7,7 @@ export interface LoginCredentials {
 
 export interface User {
   id: string
-  role: string
+  role: 'superadmin' | 'admin' | 'gerente' | 'operador'
   restaurant_id: string | null
   email?: string
   name?: string

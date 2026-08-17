@@ -72,3 +72,31 @@ export async function updateMyRestaurantHours(payload: {
   )
   return data.hours
 }
+
+export interface TeamMember {
+  id: string
+  name: string
+  email: string
+  role: 'admin' | 'gerente' | 'operador'
+  is_active: boolean
+}
+
+export async function getMyTeam(): Promise<TeamMember[]> {
+  const { data } = await api.get<{ members: TeamMember[] }>('/restaurants/me/team')
+  return data.members
+}
+
+export async function updateMyTeamMember(
+  userId: string,
+  payload: { role?: TeamMember['role']; is_active?: boolean }
+): Promise<TeamMember> {
+  const { data } = await api.patch<{ member: TeamMember }>(
+    `/restaurants/me/team/${userId}`,
+    payload
+  )
+  return data.member
+}
+
+export async function deleteMyTeamMember(userId: string): Promise<void> {
+  await api.delete(`/restaurants/me/team/${userId}`)
+}
