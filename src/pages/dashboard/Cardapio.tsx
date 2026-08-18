@@ -41,6 +41,7 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
 import {
   CATEGORY_DESCRIPTION_MAX,
+  createMenuCategory,
   deleteMenuCategory,
   getCategorySchedules,
   getMenuOverview,
@@ -595,9 +596,11 @@ function CategoriasDoCardapio() {
   const [categories, setCategories] = useState<MenuCategory[]>([])
   const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
   const [editing, setEditing] = useState<MenuCategory | null>(null)
+  const [creating, setCreating] = useState(false)
   const [scheduling, setScheduling] = useState<MenuCategory | null>(null)
   const [hiding, setHiding] = useState<MenuCategory | null>(null)
   const [deleting, setDeleting] = useState<MenuCategory | null>(null)
+  const [visibility, setVisibility] = useState<VisibilityFilterValue>('all')
   const [savingStatus, setSavingStatus] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('categories', setCategories, canManage, reload)
@@ -608,9 +611,12 @@ function CategoriasDoCardapio() {
 
   function applySaved(saved: MenuCategory) {
     setCategories((prev) =>
-      prev.map((category) => (category.id === saved.id ? saved : category))
+      prev.some((category) => category.id === saved.id)
+        ? prev.map((category) => (category.id === saved.id ? saved : category))
+        : [...prev, saved]
     )
     setEditing(null)
+    setCreating(false)
   }
 
   async function applyStatus(
@@ -671,8 +677,31 @@ function CategoriasDoCardapio() {
     [data, categories]
   )
 
-  const filtered = categories.filter(
-    (category) => !selectedMenuId || category.menu_id === selectedMenuId
+  const inMenu = useMemo(
+    () =>
+      categories.filter(
+        (category) => !selectedMenuId || category.menu_id === selectedMenuId
+      ),
+    [categories, selectedMenuId]
+  )
+
+  const counts = useMemo(
+    () => ({
+      total: inMenu.length,
+      visible: inMenu.filter((category) => category.is_visible).length,
+      invisible: inMenu.filter((category) => !category.is_visible).length,
+    }),
+    [inMenu]
+  )
+
+  const filtered = useMemo(
+    () =>
+      inMenu.filter((category) => {
+        if (visibility === 'visible') return category.is_visible
+        if (visibility === 'invisible') return !category.is_visible
+        return true
+      }),
+    [inMenu, visibility]
   )
 
   if (loading) return <SectionLoading />
@@ -704,18 +733,23 @@ function CategoriasDoCardapio() {
         <div className="flex flex-wrap gap-2 lg:pt-1">
           <button
             type="button"
-            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+            disabled={!canManage}
+            onClick={() => setCreating(true)}
+            className={cn(
+              'inline-flex h-9 items-center gap-1 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors',
+              canManage
+                ? 'cursor-pointer hover:bg-emerald-600'
+                : 'cursor-not-allowed opacity-60'
+            )}
           >
             <Plus size={14} />
             Adicionar Nova Categoria
           </button>
-          <button
-            type="button"
-            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
-          >
-            <Filter size={14} />
-            Filtro
-          </button>
+          <VisibilityFilter
+            counts={counts}
+            value={visibility}
+            onApply={setVisibility}
+          />
         </div>
       </div>
 
@@ -825,7 +859,12 @@ function CategoriasDoCardapio() {
 
       <button
         type="button"
-        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+        disabled={!canManage}
+        onClick={() => setCreating(true)}
+        className={cn(
+          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors',
+          canManage ? 'cursor-pointer hover:bg-emerald-600' : 'cursor-not-allowed opacity-60'
+        )}
       >
         <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/70">
           <Plus size={12} />
@@ -833,12 +872,16 @@ function CategoriasDoCardapio() {
         Adicionar Nova Categoria
       </button>
 
-      {editing && (
-        <EditarCategoriaModal
+      {(editing || creating) && (
+        <CategoriaModal
           category={editing}
+          defaultMenuId={selectedMenuId ?? data?.menus[0]?.id ?? ''}
           menus={data?.menus ?? []}
           printers={data?.printers ?? []}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null)
+            setCreating(false)
+          }}
           onSaved={applySaved}
         />
       )}
@@ -936,6 +979,151 @@ function StatusBadge({
   )
 }
 
+type VisibilityFilterValue = 'all' | 'visible' | 'invisible'
+
+function itemsLabel(count: number, singular: string, plural: string): string {
+  return count > 1 ? `${count} Itens ${plural}` : `${count} Item ${singular}`
+}
+
+function VisibilityFilter({
+  counts,
+  value,
+  onApply,
+}: {
+  counts: { total: number; visible: number; invisible: number }
+  value: VisibilityFilterValue
+  onApply: (value: VisibilityFilterValue) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const container = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+
+    function handleClickOutside(event: MouseEvent) {
+      if (!container.current?.contains(event.target as Node)) setOpen(false)
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false)
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [open])
+
+  function toggle(option: Exclude<VisibilityFilterValue, 'all'>) {
+    setDraft((current) => (current === option ? 'all' : option))
+  }
+
+  return (
+    <div ref={container} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(value)
+          setOpen((current) => !current)
+        }}
+        aria-expanded={open}
+        className={cn(
+          'inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors',
+          value === 'all'
+            ? 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+            : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+        )}
+      >
+        <Filter size={14} />
+        Filtro
+      </button>
+
+      {open && (
+        <div className="absolute right-0 z-30 mt-1 w-60 rounded-md border border-zinc-200 bg-white p-3 shadow-lg">
+          <div className="flex items-center justify-between gap-2 pb-3">
+            <span className="text-sm font-medium text-zinc-700">Filtros</span>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onApply(draft)
+                  setOpen(false)
+                }}
+                className="h-7 cursor-pointer rounded bg-blue-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
+              >
+                Aplicar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft('all')
+                  onApply('all')
+                  setOpen(false)
+                }}
+                className="h-7 cursor-pointer rounded border border-zinc-200 bg-white px-2.5 text-xs text-zinc-600 transition-colors hover:bg-zinc-50"
+              >
+                Limpar
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t border-zinc-100 pt-3">
+            <FilterOption
+              checked={draft === 'all'}
+              onChange={() => setDraft('all')}
+              className="bg-zinc-200 text-zinc-700"
+            >
+              {itemsLabel(counts.total, 'Total', 'Total')}
+            </FilterOption>
+            <FilterOption
+              checked={draft === 'visible'}
+              onChange={() => toggle('visible')}
+              className="bg-emerald-500 text-white"
+            >
+              {itemsLabel(counts.visible, 'Visível', 'Visíveis')}
+            </FilterOption>
+            <FilterOption
+              checked={draft === 'invisible'}
+              onChange={() => toggle('invisible')}
+              className="bg-red-500 text-white"
+            >
+              {itemsLabel(counts.invisible, 'Invisível', 'Invisíveis')}
+            </FilterOption>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FilterOption({
+  checked,
+  onChange,
+  className,
+  children,
+}: {
+  checked: boolean
+  onChange: () => void
+  className: string
+  children: React.ReactNode
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={onChange}
+        className="h-4 w-4 cursor-pointer rounded border-zinc-300"
+      />
+      <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', className)}>
+        {children}
+      </span>
+    </label>
+  )
+}
+
 function CategoryThumb({ category }: { category: MenuCategory }) {
   const [imgError, setImgError] = useState(false)
 
@@ -959,30 +1147,33 @@ function CategoryThumb({ category }: { category: MenuCategory }) {
   )
 }
 
-function EditarCategoriaModal({
+/** Criar e editar compartilham o mesmo formulário; `category` nulo significa criação. */
+function CategoriaModal({
   category,
+  defaultMenuId,
   menus,
   printers,
   onClose,
   onSaved,
 }: {
-  category: MenuCategory
+  category: MenuCategory | null
+  defaultMenuId: string
   menus: Menu[]
   printers: RestaurantPrinter[]
   onClose: () => void
   onSaved: (category: MenuCategory) => void
 }) {
-  const [name, setName] = useState(category.name)
-  const [menuId, setMenuId] = useState(category.menu_id)
-  const [description, setDescription] = useState(category.description ?? '')
-  const [printerId, setPrinterId] = useState(category.printer_id ?? '')
+  const [name, setName] = useState(category?.name ?? '')
+  const [menuId, setMenuId] = useState(category?.menu_id ?? defaultMenuId)
+  const [description, setDescription] = useState(category?.description ?? '')
+  const [printerId, setPrinterId] = useState(category?.printer_id ?? '')
   const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null)
   const [photoRemoved, setPhotoRemoved] = useState(false)
   const [saving, setSaving] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const preview = photo?.preview ?? (photoRemoved ? null : category.image_url)
-  const canSubmit = name.trim().length > 0 && !saving
+  const preview = photo?.preview ?? (photoRemoved ? null : (category?.image_url ?? null))
+  const canSubmit = name.trim().length > 0 && menuId.length > 0 && !saving
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
@@ -1024,21 +1215,25 @@ function EditarCategoriaModal({
 
   async function save() {
     setSaving(true)
+    const fields = {
+      name: name.trim(),
+      menu_id: menuId,
+      description: description.trim() || null,
+      printer_id: printerId || null,
+    }
+
     try {
-      let saved = await updateMenuCategory(category.id, {
-        name: name.trim(),
-        menu_id: menuId,
-        description: description.trim() || null,
-        printer_id: printerId || null,
-      })
+      let saved = category
+        ? await updateMenuCategory(category.id, fields)
+        : await createMenuCategory(fields)
 
       if (photo) {
-        saved = await uploadMenuCategoryImage(category.id, photo.blob)
-      } else if (photoRemoved && category.image_url) {
-        saved = await removeMenuCategoryImage(category.id)
+        saved = await uploadMenuCategoryImage(saved.id, photo.blob)
+      } else if (photoRemoved && category?.image_url) {
+        saved = await removeMenuCategoryImage(saved.id)
       }
 
-      toast.success('Categoria atualizada.')
+      toast.success(category ? 'Categoria atualizada.' : 'Categoria criada.')
       onSaved(saved)
     } catch (error) {
       toast.error(getApiErrorMessage(error, 'Não foi possível salvar a categoria.'))
@@ -1056,12 +1251,12 @@ function EditarCategoriaModal({
       />
       <div
         role="dialog"
-        aria-labelledby="edit-category-title"
+        aria-labelledby="category-modal-title"
         className="relative z-10 flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
       >
         <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
-          <h2 id="edit-category-title" className="text-lg font-semibold text-zinc-800">
-            Editar Categoria
+          <h2 id="category-modal-title" className="text-lg font-semibold text-zinc-800">
+            {category ? 'Editar Categoria' : 'Adicionar Nova Categoria'}
           </h2>
           <button
             type="button"
@@ -1134,6 +1329,8 @@ function EditarCategoriaModal({
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={80}
+              placeholder="Nome da Categoria"
+              autoFocus={!category}
               className="h-10 border-zinc-300"
             />
           </Field>

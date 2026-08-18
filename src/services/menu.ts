@@ -140,6 +140,19 @@ export async function updateMenuLanguage(
   return data.language
 }
 
+export async function createMenuCategory(payload: {
+  name: string
+  menu_id: string
+  description?: string | null
+  printer_id?: string | null
+}): Promise<MenuCategory> {
+  const { data } = await api.post<{ category: MenuCategory }>(
+    '/restaurants/me/menu/categories',
+    payload
+  )
+  return data.category
+}
+
 export async function updateMenuCategory(
   categoryId: string,
   payload: {
