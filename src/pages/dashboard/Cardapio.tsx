@@ -83,6 +83,9 @@ const MENU_ICONS: Record<string, LucideIcon> = {
 const ALL_MENUS = 'Todos os Menus'
 const ALL_CATEGORIES = 'Todas as categorias'
 
+/** Filtro para os produtos que perderam a categoria quando ela foi excluída. */
+const UNCATEGORIZED = 'uncategorized'
+
 const currency = new Intl.NumberFormat('pt-BR', {
   style: 'currency',
   currency: 'BRL',
@@ -873,17 +876,14 @@ function CategoriasDoCardapio() {
           message={
             <>
               <p>
-                {deleting.products_count > 0 ? (
-                  <>
-                    Excluir a categoria <strong>{deleting.name}</strong> também apaga{' '}
-                    {formatProductsCount(deleting.products_count)} a ela.
-                  </>
-                ) : (
-                  <>
-                    A categoria <strong>{deleting.name}</strong> será excluída.
-                  </>
-                )}
+                A categoria <strong>{deleting.name}</strong> será excluída.
               </p>
+              {deleting.products_count > 0 && (
+                <p>
+                  Os {deleting.products_count} produtos dela não serão excluídos:
+                  ficarão sem categoria, na aba Produtos.
+                </p>
+              )}
               <p>Essa ação não pode ser desfeita. Deseja continuar?</p>
             </>
           }
@@ -1618,10 +1618,22 @@ function ProdutosDoCardapio() {
     [categories, selectedCategoryId]
   )
 
-  const filtered = useMemo(
-    () => products.filter((product) => visibleCategoryIds.has(product.category_id)),
-    [products, visibleCategoryIds]
+  const hasUncategorized = useMemo(
+    () => products.some((product) => !product.category_id),
+    [products]
   )
+
+  /** Produtos órfãos não pertencem a menu nenhum, então só aparecem sem filtro de menu. */
+  const filtered = useMemo(() => {
+    if (selectedCategoryId === UNCATEGORIZED) {
+      return products.filter((product) => !product.category_id)
+    }
+    return products.filter((product) =>
+      product.category_id
+        ? visibleCategoryIds.has(product.category_id)
+        : !selectedMenuId && !selectedCategoryId
+    )
+  }, [products, visibleCategoryIds, selectedMenuId, selectedCategoryId])
 
   function selectMenu(menuId: string | null) {
     setSelectedMenuId(menuId)
@@ -1686,6 +1698,14 @@ function ProdutosDoCardapio() {
             {category.name}
           </Pill>
         ))}
+        {hasUncategorized && !selectedMenuId && (
+          <Pill
+            active={selectedCategoryId === UNCATEGORIZED}
+            onClick={() => setSelectedCategoryId(UNCATEGORIZED)}
+          >
+            Sem categoria
+          </Pill>
+        )}
         <button
           type="button"
           className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-blue-600 px-3 text-sm font-medium text-white transition-colors hover:bg-blue-700"

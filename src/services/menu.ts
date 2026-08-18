@@ -46,7 +46,7 @@ export interface MenuCategorySchedule {
 
 export interface MenuProduct {
   id: string
-  category_id: string
+  category_id: string | null
   name: string
   description: string | null
   modifiers: string[]
