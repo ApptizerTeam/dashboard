@@ -18,10 +18,18 @@ export interface Menu {
   is_system: boolean
 }
 
+export interface RestaurantPrinter {
+  id: string
+  name: string
+}
+
 export interface MenuCategory {
   id: string
   menu_id: string
   name: string
+  description: string | null
+  image_url: string | null
+  printer_id: string | null
   printer: string | null
   sort_order: number
   is_visible: boolean
@@ -79,10 +87,13 @@ export interface MenuOverview {
   highlights: MenuHighlight[]
   offers: MenuOffer[]
   languages: MenuLanguage[]
+  printers: RestaurantPrinter[]
   permissions: {
     manage: boolean
   }
 }
+
+export const CATEGORY_DESCRIPTION_MAX = 150
 
 export async function getMenuOverview(): Promise<MenuOverview> {
   const { data } = await api.get<MenuOverview>('/restaurants/me/menu')
@@ -120,4 +131,41 @@ export async function updateMenuLanguage(
     payload
   )
   return data.language
+}
+
+export async function updateMenuCategory(
+  categoryId: string,
+  payload: {
+    name?: string
+    menu_id?: string
+    description?: string | null
+    printer_id?: string | null
+  }
+): Promise<MenuCategory> {
+  const { data } = await api.patch<{ category: MenuCategory }>(
+    `/restaurants/me/menu/categories/${categoryId}`,
+    payload
+  )
+  return data.category
+}
+
+export async function uploadMenuCategoryImage(
+  categoryId: string,
+  image: Blob
+): Promise<MenuCategory> {
+  const { data } = await api.post<{ category: MenuCategory }>(
+    `/restaurants/me/menu/categories/${categoryId}/image`,
+    image,
+    { headers: { 'Content-Type': image.type } }
+  )
+  return data.category
+}
+
+export async function removeMenuCategoryImage(
+  categoryId: string
+): Promise<MenuCategory> {
+  const { data } = await api.delete<{ category: MenuCategory }>(
+    `/restaurants/me/menu/categories/${categoryId}/image`
+  )
+  return data.category
 }

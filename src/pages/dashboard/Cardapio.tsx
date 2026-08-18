@@ -2,10 +2,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  type ChangeEvent,
   type Dispatch,
   type SetStateAction,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { useParams } from 'react-router-dom'
 import {
   Plus,
@@ -23,17 +26,26 @@ import {
   CakeSlice,
   CupSoda,
   Beer,
+  X,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
+import { ACCEPTED_IMAGE_TYPES, ImageError, prepareImageUpload } from '@/lib/image'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
 import {
+  CATEGORY_DESCRIPTION_MAX,
   getMenuOverview,
+  removeMenuCategoryImage,
   reorderMenuResource,
+  updateMenuCategory,
   updateMenuLanguage,
   updateMenuProduct,
+  uploadMenuCategoryImage,
   type Menu,
   type MenuCategory,
   type MenuHighlight,
@@ -42,6 +54,7 @@ import {
   type MenuOverview,
   type MenuProduct,
   type MenuResource,
+  type RestaurantPrinter,
 } from '@/services/menu'
 
 const SECTIONS: Record<string, string> = {
@@ -573,12 +586,20 @@ function CategoriasDoCardapio() {
   const { data, loading, reload } = useMenuOverview()
   const [categories, setCategories] = useState<MenuCategory[]>([])
   const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
+  const [editing, setEditing] = useState<MenuCategory | null>(null)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('categories', setCategories, canManage, reload)
 
   useEffect(() => {
     if (data) setCategories(data.categories)
   }, [data])
+
+  function applySaved(saved: MenuCategory) {
+    setCategories((prev) =>
+      prev.map((category) => (category.id === saved.id ? saved : category))
+    )
+    setEditing(null)
+  }
 
   const menus = useMemo(
     () =>
@@ -650,6 +671,8 @@ function CategoriasDoCardapio() {
           >
             <DragHandle drag={drag} id={category.id} />
 
+            <CategoryThumb category={category} />
+
             <div className="min-w-0 flex-1">
               <p className="font-semibold uppercase text-zinc-900">{category.name}</p>
               <p className="mt-0.5 text-sm text-zinc-500 sm:hidden">
@@ -679,7 +702,13 @@ function CategoriasDoCardapio() {
                 )}
               </div>
               <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
-                <IconAction label="Editar">
+                <IconAction
+                  label={
+                    canManage ? 'Editar categoria' : 'Você não tem permissão para editar'
+                  }
+                  disabled={!canManage}
+                  onClick={() => setEditing(category)}
+                >
                   <Pencil size={14} />
                 </IconAction>
                 <IconAction label="Agendamento">
@@ -707,6 +736,325 @@ function CategoriasDoCardapio() {
         </span>
         Adicionar Nova Categoria
       </button>
+
+      {editing && (
+        <EditarCategoriaModal
+          category={editing}
+          menus={data?.menus ?? []}
+          printers={data?.printers ?? []}
+          onClose={() => setEditing(null)}
+          onSaved={applySaved}
+        />
+      )}
+    </div>
+  )
+}
+
+function CategoryThumb({ category }: { category: MenuCategory }) {
+  const [imgError, setImgError] = useState(false)
+
+  if (!category.image_url || imgError) {
+    return (
+      <div
+        className="hidden h-10 w-10 shrink-0 rounded-md bg-zinc-100 sm:block"
+        aria-hidden
+      />
+    )
+  }
+
+  return (
+    <img
+      src={category.image_url}
+      alt=""
+      draggable={false}
+      onError={() => setImgError(true)}
+      className="hidden h-10 w-10 shrink-0 rounded-md object-cover sm:block"
+    />
+  )
+}
+
+function EditarCategoriaModal({
+  category,
+  menus,
+  printers,
+  onClose,
+  onSaved,
+}: {
+  category: MenuCategory
+  menus: Menu[]
+  printers: RestaurantPrinter[]
+  onClose: () => void
+  onSaved: (category: MenuCategory) => void
+}) {
+  const [name, setName] = useState(category.name)
+  const [menuId, setMenuId] = useState(category.menu_id)
+  const [description, setDescription] = useState(category.description ?? '')
+  const [printerId, setPrinterId] = useState(category.printer_id ?? '')
+  const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null)
+  const [photoRemoved, setPhotoRemoved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const preview = photo?.preview ?? (photoRemoved ? null : category.image_url)
+  const canSubmit = name.trim().length > 0 && !saving
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  useEffect(
+    () => () => {
+      if (photo) URL.revokeObjectURL(photo.preview)
+    },
+    [photo]
+  )
+
+  async function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    try {
+      const blob = await prepareImageUpload(file)
+      setPhoto({ blob, preview: URL.createObjectURL(blob) })
+      setPhotoRemoved(false)
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError
+          ? error.message
+          : 'Não foi possível processar a imagem.'
+      )
+    }
+  }
+
+  function clearPhoto() {
+    setPhoto(null)
+    setPhotoRemoved(true)
+  }
+
+  async function save() {
+    setSaving(true)
+    try {
+      let saved = await updateMenuCategory(category.id, {
+        name: name.trim(),
+        menu_id: menuId,
+        description: description.trim() || null,
+        printer_id: printerId || null,
+      })
+
+      if (photo) {
+        saved = await uploadMenuCategoryImage(category.id, photo.blob)
+      } else if (photoRemoved && category.image_url) {
+        saved = await removeMenuCategoryImage(category.id)
+      }
+
+      toast.success('Categoria atualizada.')
+      onSaved(saved)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível salvar a categoria.'))
+      setSaving(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="edit-category-title"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+          <h2 id="edit-category-title" className="text-lg font-semibold text-zinc-800">
+            Editar Categoria
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-5 overflow-y-auto px-6 py-5">
+          <Field
+            label="Foto"
+            hint="Aparece na listagem do cardápio. Use uma imagem quadrada; ela é reduzida automaticamente antes do envio."
+          >
+            <input
+              ref={fileInput}
+              type="file"
+              accept={ACCEPTED_IMAGE_TYPES}
+              onChange={(event) => void pickPhoto(event)}
+              className="hidden"
+            />
+            {preview ? (
+              <div className="w-[100px]">
+                <div className="relative h-[100px] w-[100px]">
+                  <img
+                    src={preview}
+                    alt="Foto da categoria"
+                    className="h-full w-full rounded-md border border-zinc-200 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={clearPhoto}
+                    aria-label="Remover foto"
+                    className="absolute -top-2 -right-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-zinc-800 text-white transition-colors hover:bg-zinc-900"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  className="mt-1.5 w-full cursor-pointer text-xs text-blue-600 transition-colors hover:text-blue-700"
+                >
+                  Trocar foto
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="flex h-[100px] w-[100px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-zinc-300 bg-zinc-50 text-zinc-500 transition-colors hover:bg-zinc-100"
+              >
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-zinc-400">
+                  <Plus size={14} />
+                </span>
+                <span className="text-[11px] font-medium leading-tight uppercase">
+                  Adicionar
+                  <br />
+                  foto
+                </span>
+              </button>
+            )}
+          </Field>
+
+          <Field label="Nome" htmlFor="category-name">
+            <Input
+              id="category-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={80}
+              className="h-10 border-zinc-300"
+            />
+          </Field>
+
+          <Field label="Menu" htmlFor="category-menu">
+            <select
+              id="category-menu"
+              value={menuId}
+              onChange={(event) => setMenuId(event.target.value)}
+              className="h-10 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-800 uppercase"
+            >
+              {menus.map((menu) => (
+                <option key={menu.id} value={menu.id}>
+                  {menu.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Descrição" htmlFor="category-description">
+            <textarea
+              id="category-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              maxLength={CATEGORY_DESCRIPTION_MAX}
+              rows={3}
+              placeholder="Descrição da categoria"
+              className="w-full resize-y rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-800 placeholder:text-zinc-400"
+            />
+            <p className="mt-1 text-right text-xs text-zinc-400">
+              {description.length}/{CATEGORY_DESCRIPTION_MAX}
+            </p>
+          </Field>
+
+          <Field
+            label="Impressora"
+            htmlFor="category-printer"
+            hint="As impressoras da loja são registradas pelo agente instalado no restaurante."
+          >
+            <select
+              id="category-printer"
+              value={printerId}
+              onChange={(event) => setPrinterId(event.target.value)}
+              className="h-10 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-800"
+            >
+              <option value="">
+                {printers.length === 0 ? 'Nenhuma impressora cadastrada' : 'Nenhuma'}
+              </option>
+              {printers.map((printer) => (
+                <option key={printer.id} value={printer.id}>
+                  {printer.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 bg-zinc-50 px-6 py-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+          >
+            FECHAR
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => void save()}
+            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? 'Salvando...' : 'SALVAR'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+function Field({
+  label,
+  htmlFor,
+  hint,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  hint?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="grid gap-1.5 sm:grid-cols-[110px_1fr] sm:items-start sm:gap-4">
+      <div className="flex items-center gap-1.5 sm:pt-2">
+        <label htmlFor={htmlFor} className="text-sm text-zinc-700">
+          {label}:
+        </label>
+        {hint && (
+          <Tooltip content={hint}>
+            <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-zinc-400 text-[10px] font-bold text-white">
+              ?
+            </span>
+          </Tooltip>
+        )}
+      </div>
+      <div className="min-w-0">{children}</div>
     </div>
   )
 }
@@ -1094,18 +1442,31 @@ function DragHandle({
 
 function IconAction({
   label,
+  onClick,
+  disabled,
   children,
 }: {
   label: string
+  onClick?: () => void
+  disabled?: boolean
   children: React.ReactNode
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-200 hover:text-zinc-700"
-    >
-      {children}
-    </button>
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-disabled={disabled}
+        onClick={disabled ? undefined : onClick}
+        className={cn(
+          'inline-flex h-7 w-7 items-center justify-center rounded text-zinc-400 transition-colors',
+          disabled
+            ? 'cursor-not-allowed opacity-50'
+            : 'cursor-pointer hover:bg-zinc-200 hover:text-zinc-700'
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
   )
 }

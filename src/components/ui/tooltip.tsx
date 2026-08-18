@@ -87,7 +87,7 @@ export function Tooltip({
             role="tooltip"
             id={id}
             style={{ top: coords.top, left: coords.left }}
-            className="pointer-events-none fixed z-[80] whitespace-nowrap rounded-md bg-zinc-900 px-2.5 py-1.5 text-xs text-white shadow-lg"
+            className="pointer-events-none fixed z-[80] max-w-[260px] rounded-md bg-zinc-900 px-2.5 py-1.5 text-xs leading-snug text-white shadow-lg"
           >
             {content}
           </span>,
