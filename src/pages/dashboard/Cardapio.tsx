@@ -26,6 +26,7 @@ import {
   CakeSlice,
   CupSoda,
   Beer,
+  Minus,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -40,9 +41,12 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
 import {
   CATEGORY_DESCRIPTION_MAX,
+  deleteMenuCategory,
+  getCategorySchedules,
   getMenuOverview,
   removeMenuCategoryImage,
   reorderMenuResource,
+  replaceCategorySchedules,
   updateMenuCategory,
   updateMenuLanguage,
   updateMenuProduct,
@@ -588,7 +592,9 @@ function CategoriasDoCardapio() {
   const [categories, setCategories] = useState<MenuCategory[]>([])
   const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
   const [editing, setEditing] = useState<MenuCategory | null>(null)
+  const [scheduling, setScheduling] = useState<MenuCategory | null>(null)
   const [hiding, setHiding] = useState<MenuCategory | null>(null)
+  const [deleting, setDeleting] = useState<MenuCategory | null>(null)
   const [savingStatus, setSavingStatus] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('categories', setCategories, canManage, reload)
@@ -637,6 +643,21 @@ function CategoriasDoCardapio() {
     await applyStatus(hiding, { is_visible: false })
     setSavingStatus(false)
     setHiding(null)
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return
+    setSavingStatus(true)
+    try {
+      await deleteMenuCategory(deleting.id)
+      setCategories((prev) => prev.filter((item) => item.id !== deleting.id))
+      toast.success('Categoria excluída.')
+      setDeleting(null)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível excluir a categoria.'))
+    } finally {
+      setSavingStatus(false)
+    }
   }
 
   const menus = useMemo(
@@ -767,10 +788,26 @@ function CategoriasDoCardapio() {
                 >
                   <Pencil size={14} />
                 </IconAction>
-                <IconAction label="Agendamento">
+                <IconAction
+                  label={
+                    canManage
+                      ? 'Horários ativos'
+                      : 'Você não tem permissão para alterar horários'
+                  }
+                  disabled={!canManage}
+                  onClick={() => setScheduling(category)}
+                >
                   <Clock size={14} />
                 </IconAction>
-                <IconAction label="Excluir">
+                <IconAction
+                  label={
+                    canManage
+                      ? 'Excluir categoria'
+                      : 'Você não tem permissão para excluir'
+                  }
+                  disabled={!canManage}
+                  onClick={() => setDeleting(category)}
+                >
                   <Trash2 size={14} />
                 </IconAction>
               </div>
@@ -803,6 +840,13 @@ function CategoriasDoCardapio() {
         />
       )}
 
+      {scheduling && (
+        <AgendamentoCategoriaModal
+          category={scheduling}
+          onClose={() => setScheduling(null)}
+        />
+      )}
+
       {hiding && (
         <ConfirmDialog
           busy={savingStatus}
@@ -815,6 +859,32 @@ function CategoriasDoCardapio() {
                 tablet.
               </p>
               <p>Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          busy={savingStatus}
+          confirmLabel="EXCLUIR"
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => void confirmDelete()}
+          message={
+            <>
+              <p>
+                {deleting.products_count > 0 ? (
+                  <>
+                    Excluir a categoria <strong>{deleting.name}</strong> também apaga{' '}
+                    {formatProductsCount(deleting.products_count)} a ela.
+                  </>
+                ) : (
+                  <>
+                    A categoria <strong>{deleting.name}</strong> será excluída.
+                  </>
+                )}
+              </p>
+              <p>Essa ação não pode ser desfeita. Deseja continuar?</p>
             </>
           }
         />
@@ -1142,6 +1212,338 @@ function EditarCategoriaModal({
       </div>
     </div>,
     document.body
+  )
+}
+
+const WEEKDAYS = [
+  { value: 0, label: 'Domingo' },
+  { value: 1, label: 'Segunda' },
+  { value: 2, label: 'Terça' },
+  { value: 3, label: 'Quarta' },
+  { value: 4, label: 'Quinta' },
+  { value: 5, label: 'Sexta' },
+  { value: 6, label: 'Sábado' },
+]
+
+/** Grade de 15 em 15 minutos; o fim vai até 23:59 para cobrir o dia inteiro. */
+const START_TIMES = Array.from({ length: 96 }, (_, index) => {
+  const hour = String(Math.floor(index / 4)).padStart(2, '0')
+  const minute = String((index % 4) * 15).padStart(2, '0')
+  return `${hour}:${minute}`
+})
+const END_TIMES = [...START_TIMES.slice(1), '23:59']
+
+interface ScheduleSlot {
+  key: string
+  weekday: number
+  starts_at: string
+  ends_at: string
+}
+
+function firstEndAfter(start: string): string | null {
+  return END_TIMES.find((time) => time > start) ?? null
+}
+
+function overlaps(a: ScheduleSlot, b: { starts_at: string; ends_at: string }): boolean {
+  return a.starts_at < b.ends_at && b.starts_at < a.ends_at
+}
+
+function AgendamentoCategoriaModal({
+  category,
+  onClose,
+}: {
+  category: MenuCategory
+  onClose: () => void
+}) {
+  const [slots, setSlots] = useState<ScheduleSlot[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  useEffect(() => {
+    let active = true
+
+    getCategorySchedules(category.id)
+      .then((schedules) => {
+        if (!active) return
+        setSlots(
+          schedules.map((schedule) => ({
+            key: schedule.id,
+            weekday: schedule.weekday,
+            starts_at: schedule.starts_at,
+            ends_at: schedule.ends_at,
+          }))
+        )
+      })
+      .catch((error) => {
+        toast.error(getApiErrorMessage(error, 'Não foi possível carregar os horários.'))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [category.id])
+
+  function addSlot(weekday: number) {
+    setSlots((prev) => {
+      const day = prev.filter((slot) => slot.weekday === weekday)
+      const start = day.length > 0 ? day[day.length - 1]!.ends_at : '00:00'
+      const end = START_TIMES.includes(start) ? firstEndAfter(start) : null
+
+      if (!end) {
+        toast.error('Não há espaço para outro horário neste dia.')
+        return prev
+      }
+
+      return [
+        ...prev,
+        { key: crypto.randomUUID(), weekday, starts_at: start, ends_at: end },
+      ]
+    })
+  }
+
+  function updateSlot(key: string, patch: Partial<ScheduleSlot>) {
+    setSlots((prev) =>
+      prev.map((slot) => {
+        if (slot.key !== key) return slot
+        const next = { ...slot, ...patch }
+        if (next.ends_at <= next.starts_at) {
+          next.ends_at = firstEndAfter(next.starts_at) ?? next.ends_at
+        }
+        return next
+      })
+    )
+  }
+
+  /** Copia o horário para os outros dias, pulando os que já teriam conflito. */
+  function replicate(slot: ScheduleSlot) {
+    setSlots((prev) => {
+      const added = WEEKDAYS.filter((day) => day.value !== slot.weekday)
+        .filter(
+          (day) =>
+            !prev.some(
+              (existing) => existing.weekday === day.value && overlaps(existing, slot)
+            )
+        )
+        .map((day) => ({
+          key: crypto.randomUUID(),
+          weekday: day.value,
+          starts_at: slot.starts_at,
+          ends_at: slot.ends_at,
+        }))
+
+      if (added.length === 0) {
+        toast.error('Os outros dias já têm horários que conflitam com esse.')
+        return prev
+      }
+
+      return [...prev, ...added]
+    })
+  }
+
+  async function save() {
+    setSaving(true)
+    try {
+      await replaceCategorySchedules(
+        category.id,
+        slots.map(({ weekday, starts_at, ends_at }) => ({
+          weekday,
+          starts_at,
+          ends_at,
+        }))
+      )
+      toast.success('Horários salvos.')
+      onClose()
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível salvar os horários.'))
+      setSaving(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="category-schedule-title"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-[620px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+          <h2
+            id="category-schedule-title"
+            className="text-lg font-semibold text-zinc-800"
+          >
+            Horários ativos da categoria
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto px-6 py-5">
+          <div className="rounded-md bg-sky-50 px-4 py-3 text-sm leading-relaxed text-sky-900">
+            <p>
+              <strong>Sem</strong> horário definido, estará <strong>sempre</strong>{' '}
+              ativo.
+            </p>
+            <p>
+              <strong>Com</strong> horário definido, estará ativo{' '}
+              <strong>apenas</strong> no período.
+            </p>
+          </div>
+
+          {loading ? (
+            <p className="py-10 text-center text-sm text-zinc-500">
+              Carregando horários...
+            </p>
+          ) : (
+            <div className="mt-5">
+              <div className="grid grid-cols-[110px_1fr] gap-3 border-b border-zinc-200 pb-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+                <span>Dias da semana</span>
+                <span>Horários</span>
+              </div>
+
+              {WEEKDAYS.map((day) => {
+                const daySlots = slots.filter((slot) => slot.weekday === day.value)
+                return (
+                  <div
+                    key={day.value}
+                    className="grid grid-cols-[110px_1fr_auto] items-start gap-3 border-b border-zinc-100 py-2.5"
+                  >
+                    <span className="pt-1 text-sm text-zinc-700">{day.label}</span>
+
+                    <div className="flex min-w-0 flex-col gap-2">
+                      {daySlots.map((slot) => (
+                        <div key={slot.key} className="flex flex-wrap items-center gap-1.5">
+                          <TimeSelect
+                            value={slot.starts_at}
+                            options={START_TIMES}
+                            label={`Início em ${day.label}`}
+                            onChange={(value) =>
+                              updateSlot(slot.key, { starts_at: value })
+                            }
+                          />
+                          <span className="text-sm text-zinc-500">até</span>
+                          <TimeSelect
+                            value={slot.ends_at}
+                            options={END_TIMES.filter((time) => time > slot.starts_at)}
+                            label={`Fim em ${day.label}`}
+                            onChange={(value) => updateSlot(slot.key, { ends_at: value })}
+                          />
+                          <Tooltip content="Replicar este horário para os outros dias">
+                            <button
+                              type="button"
+                              aria-label="Replicar horário"
+                              onClick={() => replicate(slot)}
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                            >
+                              <Copy size={14} />
+                            </button>
+                          </Tooltip>
+                          <Tooltip content="Remover horário">
+                            <button
+                              type="button"
+                              aria-label="Remover horário"
+                              onClick={() =>
+                                setSlots((prev) =>
+                                  prev.filter((item) => item.key !== slot.key)
+                                )
+                              }
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-red-600"
+                            >
+                              <Minus size={14} />
+                            </button>
+                          </Tooltip>
+                        </div>
+                      ))}
+                    </div>
+
+                    <Tooltip content={`Adicionar horário em ${day.label}`}>
+                      <button
+                        type="button"
+                        aria-label={`Adicionar horário em ${day.label}`}
+                        onClick={() => addSlot(day.value)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-emerald-600 transition-colors hover:bg-emerald-50"
+                      >
+                        <Plus size={16} />
+                      </button>
+                    </Tooltip>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 bg-zinc-50 px-6 py-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+          >
+            FECHAR
+          </Button>
+          <Button
+            type="button"
+            disabled={saving || loading}
+            onClick={() => void save()}
+            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? 'Salvando...' : 'SALVAR'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+function TimeSelect({
+  value,
+  options,
+  label,
+  onChange,
+}: {
+  value: string
+  options: string[]
+  label: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <select
+      value={value}
+      aria-label={label}
+      onChange={(event) => onChange(event.target.value)}
+      className="h-8 cursor-pointer rounded border border-zinc-300 bg-white px-1.5 text-sm text-zinc-800"
+    >
+      {!options.includes(value) && <option value={value}>{value}</option>}
+      {options.map((time) => (
+        <option key={time} value={time}>
+          {time}
+        </option>
+      ))}
+    </select>
   )
 }
 

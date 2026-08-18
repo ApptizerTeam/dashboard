@@ -37,6 +37,13 @@ export interface MenuCategory {
   products_count: number
 }
 
+export interface MenuCategorySchedule {
+  id: string
+  weekday: number
+  starts_at: string
+  ends_at: string
+}
+
 export interface MenuProduct {
   id: string
   category_id: string
@@ -170,4 +177,28 @@ export async function removeMenuCategoryImage(
     `/restaurants/me/menu/categories/${categoryId}/image`
   )
   return data.category
+}
+
+export async function deleteMenuCategory(categoryId: string): Promise<void> {
+  await api.delete(`/restaurants/me/menu/categories/${categoryId}`)
+}
+
+export async function getCategorySchedules(
+  categoryId: string
+): Promise<MenuCategorySchedule[]> {
+  const { data } = await api.get<{ schedules: MenuCategorySchedule[] }>(
+    `/restaurants/me/menu/categories/${categoryId}/schedules`
+  )
+  return data.schedules
+}
+
+export async function replaceCategorySchedules(
+  categoryId: string,
+  schedules: Array<{ weekday: number; starts_at: string; ends_at: string }>
+): Promise<MenuCategorySchedule[]> {
+  const { data } = await api.put<{ schedules: MenuCategorySchedule[] }>(
+    `/restaurants/me/menu/categories/${categoryId}/schedules`,
+    { schedules }
+  )
+  return data.schedules
 }
