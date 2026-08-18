@@ -9,6 +9,8 @@ import {
   User,
   X,
   Lock,
+  Copy,
+  Check,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -20,6 +22,7 @@ import { STORE_ROLE_LABELS, STORE_ROLE_PROFILES, type StoreRole } from '@/lib/ro
 import {
   deleteMyTeamMember,
   getMyTeam,
+  inviteMyTeamMember,
   updateMyTeamMember,
   type TeamMember as ApiTeamMember,
   type TeamMemberActions,
@@ -56,6 +59,8 @@ type MenuState = { memberId: string; top: number; right: number } | null
 export default function Equipe() {
   const [members, setMembers] = useState<TeamMember[]>([])
   const [canInvite, setCanInvite] = useState(false)
+  const [inviteRoles, setInviteRoles] = useState<StoreRole[]>([])
+  const [inviteOpen, setInviteOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -78,6 +83,7 @@ export default function Equipe() {
         if (!cancelled) {
           setMembers(team.members.map(fromApi))
           setCanInvite(team.permissions.invite)
+          setInviteRoles(team.permissions.invite_roles ?? [])
         }
       } catch {
         if (!cancelled) toast.error('Não foi possível carregar a equipe.')
@@ -214,7 +220,8 @@ export default function Equipe() {
         </div>
         <Button
           type="button"
-          disabled={!canInvite}
+          disabled={!canInvite || inviteRoles.length === 0}
+          onClick={() => setInviteOpen(true)}
           className="h-10 cursor-pointer bg-blue-600 px-4 text-white hover:bg-blue-700"
         >
           Convidar pessoa
@@ -339,6 +346,26 @@ export default function Equipe() {
           onClose={() => setPermissionMember(null)}
           onSave={savePermission}
           saving={saving}
+        />
+      )}
+
+      {inviteOpen && (
+        <InviteModal
+          allowedRoles={inviteRoles}
+          saving={saving}
+          onClose={() => setInviteOpen(false)}
+          onSubmit={async (payload) => {
+            setSaving(true)
+            try {
+              const invite = await inviteMyTeamMember(payload)
+              return `${window.location.origin}/convite/${invite.token}`
+            } catch (error) {
+              toast.error(getApiErrorMessage(error, 'Não foi possível criar o convite.'))
+              return null
+            } finally {
+              setSaving(false)
+            }
+          }}
         />
       )}
 
@@ -590,6 +617,210 @@ function PermissionModal({
             {saving ? 'Salvando...' : 'OK'}
           </Button>
         </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+function InviteModal({
+  allowedRoles,
+  saving,
+  onClose,
+  onSubmit,
+}: {
+  allowedRoles: StoreRole[]
+  saving: boolean
+  onClose: () => void
+  onSubmit: (payload: {
+    name: string
+    email: string
+    role: StoreRole
+  }) => Promise<string | null>
+}) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<StoreRole>(allowedRoles[0] ?? 'operador')
+  const [createdLink, setCreatedLink] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const canSubmit =
+    name.trim().length > 0 &&
+    email.trim().length > 0 &&
+    allowedRoles.includes(role)
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  async function copyLink(link: string) {
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.error('Não foi possível copiar o link.')
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="invite-modal-title"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+          <h2 id="invite-modal-title" className="text-base font-medium text-zinc-800">
+            {createdLink ? 'Convite criado' : 'Convidar pessoa'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
+            aria-label="Fechar"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {createdLink ? (
+          <>
+            <div className="space-y-4 px-6 py-5">
+              <p className="text-sm text-zinc-600">
+                Envie este link para a pessoa criar a senha e entrar na equipe. O convite
+                ainda não é enviado por e-mail.
+              </p>
+              <div className="break-all rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-800">
+                {createdLink}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-zinc-200 px-6 py-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void copyLink(createdLink)}
+                className="h-10 cursor-pointer gap-2 border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+              >
+                {copied ? <Check size={16} /> : <Copy size={16} />}
+                {copied ? 'Copiado' : 'Copiar link'}
+              </Button>
+              <Button
+                type="button"
+                onClick={onClose}
+                className="h-10 cursor-pointer bg-indigo-600 px-6 text-white hover:bg-indigo-700"
+              >
+                Fechar
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="overflow-y-auto overflow-x-hidden px-6 py-5">
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label htmlFor="invite-name" className="text-sm text-zinc-700">
+                    Nome
+                  </label>
+                  <Input
+                    id="invite-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="h-10 border-zinc-200"
+                    autoComplete="name"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="invite-email" className="text-sm text-zinc-700">
+                    E-mail
+                  </label>
+                  <Input
+                    id="invite-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="h-10 border-zinc-200"
+                    autoComplete="email"
+                  />
+                </div>
+              </div>
+
+              <div className="mt-6 space-y-2">
+                <p className="text-sm text-zinc-700">Perfil de permissões</p>
+                {STORE_ROLE_PROFILES.filter((profile) =>
+                  allowedRoles.includes(profile.role)
+                ).map((profile) => {
+                  const selected = role === profile.role
+                  return (
+                    <label
+                      key={profile.role}
+                      className={cn(
+                        'flex cursor-pointer gap-3 rounded-md border px-3 py-3 transition-colors',
+                        selected
+                          ? 'border-zinc-200 bg-zinc-100'
+                          : 'border-zinc-200 bg-white hover:bg-zinc-50'
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="invite-role"
+                        value={profile.role}
+                        checked={selected}
+                        onChange={() => setRole(profile.role)}
+                        className="mt-1 h-4 w-4 shrink-0 accent-indigo-600"
+                      />
+                      <span>
+                        <span className="block text-sm font-semibold text-zinc-800">
+                          {profile.label}
+                        </span>
+                        <span className="mt-0.5 block text-sm leading-snug text-zinc-500">
+                          {profile.description}
+                        </span>
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-zinc-200 px-6 py-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onClose}
+                className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                disabled={saving || !canSubmit}
+                onClick={async () => {
+                  const link = await onSubmit({
+                    name: name.trim(),
+                    email: email.trim(),
+                    role,
+                  })
+                  if (!link) return
+                  setCreatedLink(link)
+                  void copyLink(link)
+                }}
+                className="h-10 cursor-pointer bg-indigo-600 px-6 text-white hover:bg-indigo-700"
+              >
+                {saving ? 'Enviando...' : 'OK'}
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     </div>,
     document.body

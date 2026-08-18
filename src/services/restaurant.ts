@@ -95,7 +95,17 @@ export interface TeamListResult {
   members: TeamMember[]
   permissions: {
     invite: boolean
+    invite_roles: Array<'admin' | 'gerente' | 'operador'>
   }
+}
+
+export interface TeamInvite {
+  email: string
+  name: string
+  role: 'admin' | 'gerente' | 'operador'
+  token: string
+  invite_link: string
+  expires_at: string
 }
 
 export async function getMyTeam(): Promise<TeamListResult> {
@@ -116,4 +126,16 @@ export async function updateMyTeamMember(
 
 export async function deleteMyTeamMember(userId: string): Promise<void> {
   await api.delete(`/restaurants/me/team/${userId}`)
+}
+
+export async function inviteMyTeamMember(payload: {
+  name: string
+  email: string
+  role: TeamMember['role']
+}): Promise<TeamInvite> {
+  const { data } = await api.post<{ invite: TeamInvite }>(
+    '/restaurants/me/team/invites',
+    payload
+  )
+  return data.invite
 }
