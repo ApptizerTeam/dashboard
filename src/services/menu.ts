@@ -1,0 +1,123 @@
+import api from './api'
+
+export type MenuResource =
+  | 'menus'
+  | 'categories'
+  | 'products'
+  | 'highlights'
+  | 'offers'
+  | 'languages'
+
+export interface Menu {
+  id: string
+  name: string
+  description: string | null
+  icon: string
+  sort_order: number
+  is_visible: boolean
+  is_system: boolean
+}
+
+export interface MenuCategory {
+  id: string
+  menu_id: string
+  name: string
+  printer: string | null
+  sort_order: number
+  is_visible: boolean
+  is_available: boolean
+  products_count: number
+}
+
+export interface MenuProduct {
+  id: string
+  category_id: string
+  name: string
+  description: string | null
+  modifiers: string[]
+  price_cents: number
+  image_url: string | null
+  sort_order: number
+  is_visible: boolean
+  is_available: boolean
+  is_recommended: boolean
+}
+
+export interface MenuHighlight {
+  id: string
+  eyebrow: string | null
+  title: string | null
+  description: string | null
+  image_url: string | null
+  sort_order: number
+  is_visible: boolean
+}
+
+export interface MenuOffer {
+  id: string
+  title: string
+  description: string | null
+  image_url: string | null
+  sort_order: number
+  is_visible: boolean
+}
+
+export interface MenuLanguage {
+  id: string
+  code: string
+  name: string
+  flag: string
+  is_enabled: boolean
+  is_default: boolean
+  sort_order: number
+}
+
+export interface MenuOverview {
+  menus: Menu[]
+  categories: MenuCategory[]
+  products: MenuProduct[]
+  highlights: MenuHighlight[]
+  offers: MenuOffer[]
+  languages: MenuLanguage[]
+  permissions: {
+    manage: boolean
+  }
+}
+
+export async function getMenuOverview(): Promise<MenuOverview> {
+  const { data } = await api.get<MenuOverview>('/restaurants/me/menu')
+  return data
+}
+
+export async function reorderMenuResource(
+  resource: MenuResource,
+  ids: string[]
+): Promise<void> {
+  await api.put(`/restaurants/me/menu/${resource}/reorder`, { ids })
+}
+
+export async function updateMenuProduct(
+  productId: string,
+  payload: {
+    is_recommended?: boolean
+    is_visible?: boolean
+    is_available?: boolean
+  }
+): Promise<MenuProduct> {
+  const { data } = await api.patch<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}`,
+    payload
+  )
+  return data.product
+}
+
+export async function updateMenuLanguage(
+  languageId: string,
+  payload: { is_enabled: boolean }
+): Promise<MenuLanguage> {
+  const { data } = await api.patch<{ language: MenuLanguage }>(
+    `/restaurants/me/menu/languages/${languageId}`,
+    payload
+  )
+  return data.language
+}

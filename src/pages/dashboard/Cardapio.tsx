@@ -1,4 +1,11 @@
-import { useMemo, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import { useParams } from 'react-router-dom'
 import {
   Plus,
@@ -16,8 +23,26 @@ import {
   CakeSlice,
   CupSoda,
   Beer,
+  type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { toast } from '@/lib/toast'
+import { getApiErrorMessage } from '@/lib/api-error'
+import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
+import {
+  getMenuOverview,
+  reorderMenuResource,
+  updateMenuLanguage,
+  updateMenuProduct,
+  type Menu,
+  type MenuCategory,
+  type MenuHighlight,
+  type MenuLanguage,
+  type MenuOffer,
+  type MenuOverview,
+  type MenuProduct,
+  type MenuResource,
+} from '@/services/menu'
 
 const SECTIONS: Record<string, string> = {
   produtos: 'Produtos do Cardápio',
@@ -28,79 +53,70 @@ const SECTIONS: Record<string, string> = {
   traducoes: 'Traduções',
 }
 
-const MENUS = [
-  'Todos os Menus',
-  'MENU: CARDÁPIO',
-  'MENU: JOGOS',
-]
-
-const CATEGORIES = [
-  'Todas as categorias',
-  'PORÇÕES',
-  'ACOMPANHAMENTOS',
-  'BURGER DE CARNE',
-]
-
-interface MenuItem {
-  id: string
-  name: string
-  description: string
-  modifiers: string[]
-  price: string
-  visible: boolean
-  available: boolean
-  recommend: boolean
-  category: string
-  menu: string
-  image: string
+const MENU_ICONS: Record<string, LucideIcon> = {
+  percent: Percent,
+  star: Star,
+  utensils: UtensilsCrossed,
+  cake: CakeSlice,
+  cup: CupSoda,
+  beer: Beer,
 }
 
-const MOCK_ITEMS: MenuItem[] = [
-  {
-    id: '1',
-    name: 'Crunchy Box M',
-    description:
-      'Filezinho sassami, iscas de filé, chicken fingers e onion rings (serve 2 pessoas)',
-    modifiers: ['Selecione até 2 molhos:', 'Deseja molho adicional?'],
-    price: 'R$ 79,90',
-    visible: true,
-    available: true,
-    recommend: false,
-    category: 'PORÇÕES',
-    menu: 'MENU: CARDÁPIO',
-    image:
-      'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=120&h=120&fit=crop',
-  },
-  {
-    id: '2',
-    name: 'Crunchy Box G',
-    description:
-      'Filezinho sassami, iscas de filé, chicken fingers e onion rings (serve 4 pessoas)',
-    modifiers: ['Selecione até 4 molhos:', 'Deseja molho adicional?'],
-    price: 'R$ 134,90',
-    visible: true,
-    available: true,
-    recommend: false,
-    category: 'PORÇÕES',
-    menu: 'MENU: CARDÁPIO',
-    image:
-      'https://images.unsplash.com/photo-1562967914-608f82629710?w=120&h=120&fit=crop&q=80',
-  },
-  {
-    id: '3',
-    name: 'Crispy P',
-    description: 'Iscas de filé, chicken fingers e onion rings (serve 1 pessoa)',
-    modifiers: ['Escolha um acompanhamento:', 'Selecione seu molho:'],
-    price: 'R$ 64,90',
-    visible: true,
-    available: true,
-    recommend: false,
-    category: 'PORÇÕES',
-    menu: 'MENU: CARDÁPIO',
-    image:
-      'https://images.unsplash.com/photo-1626645738196-c2a7c87a8f58?w=120&h=120&fit=crop&q=80',
-  },
-]
+const ALL_MENUS = 'Todos os Menus'
+const ALL_CATEGORIES = 'Todas as categorias'
+
+const currency = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+})
+
+function formatPrice(cents: number): string {
+  return currency.format(cents / 100)
+}
+
+function useMenuOverview() {
+  const [data, setData] = useState<MenuOverview | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const load = useCallback(async () => {
+    try {
+      setData(await getMenuOverview())
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível carregar o cardápio.'))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  return { data, loading, reload: load }
+}
+
+/** Reordena localmente enquanto arrasta e persiste a ordem final na API. */
+function useMenuReorder<T extends { id: string }>(
+  resource: MenuResource,
+  setItems: Dispatch<SetStateAction<T[]>>,
+  enabled: boolean,
+  reload: () => Promise<void>
+): DragReorder {
+  return useDragReorder(setItems, {
+    enabled,
+    onCommit: async (items) => {
+      try {
+        await reorderMenuResource(
+          resource,
+          items.map((item) => item.id)
+        )
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, 'Não foi possível salvar a nova ordem.'))
+        void reload()
+      }
+    },
+  })
+}
 
 export default function Cardapio() {
   const { section } = useParams()
@@ -141,37 +157,31 @@ export default function Cardapio() {
 }
 
 function TraducoesDoCardapio() {
-  const [languages, setLanguages] = useState([
-    {
-      id: 'pt',
-      name: 'Português do Brasil',
-      flag: '🇧🇷',
-      enabled: true,
-      isLink: false,
-    },
-    {
-      id: 'en',
-      name: 'Inglês',
-      flag: '🇺🇸',
-      enabled: true,
-      isLink: true,
-    },
-    {
-      id: 'es',
-      name: 'Espanhol',
-      flag: '🇪🇸',
-      enabled: true,
-      isLink: true,
-    },
-  ])
+  const { data, loading, reload } = useMenuOverview()
+  const [languages, setLanguages] = useState<MenuLanguage[]>([])
+  const canManage = data?.permissions.manage ?? false
+  const drag = useMenuReorder('languages', setLanguages, canManage, reload)
 
-  function toggleLanguage(id: string) {
+  useEffect(() => {
+    if (data) setLanguages(data.languages)
+  }, [data])
+
+  async function toggleLanguage(language: MenuLanguage) {
+    const next = !language.is_enabled
     setLanguages((prev) =>
-      prev.map((lang) =>
-        lang.id === id ? { ...lang, enabled: !lang.enabled } : lang
+      prev.map((item) =>
+        item.id === language.id ? { ...item, is_enabled: next } : item
       )
     )
+    try {
+      await updateMenuLanguage(language.id, { is_enabled: next })
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar o idioma.'))
+      void reload()
+    }
   }
+
+  if (loading) return <SectionLoading />
 
   return (
     <div className="space-y-4">
@@ -180,7 +190,8 @@ function TraducoesDoCardapio() {
       </h1>
 
       <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
-        <div className="grid grid-cols-[1fr_88px_72px] gap-4 border-b border-zinc-100 px-4 py-3 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
+        <div className="grid grid-cols-[28px_1fr_88px_72px] gap-4 border-b border-zinc-100 px-4 py-3 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
+          <span className="sr-only">Ordem</span>
           <span>Linguagem</span>
           <span className="text-right">Bandeira</span>
           <span className="text-right">Status</span>
@@ -189,21 +200,25 @@ function TraducoesDoCardapio() {
         {languages.map((lang, index) => (
           <div
             key={lang.id}
+            {...drag.itemProps(lang.id)}
             className={cn(
-              'grid grid-cols-[1fr_88px_72px] items-center gap-4 px-4 py-3',
+              'grid grid-cols-[28px_1fr_88px_72px] items-center gap-4 px-4 py-3',
               index % 2 === 0 ? 'bg-zinc-50' : 'bg-white',
-              index < languages.length - 1 && 'border-b border-zinc-100'
+              index < languages.length - 1 && 'border-b border-zinc-100',
+              drag.isDragging(lang.id) && 'opacity-50'
             )}
           >
-            {lang.isLink ? (
+            <DragHandle drag={drag} id={lang.id} />
+
+            {lang.is_default ? (
+              <span className="text-sm text-zinc-800">{lang.name}</span>
+            ) : (
               <button
                 type="button"
                 className="cursor-pointer justify-self-start text-left text-sm text-blue-600 transition-colors hover:text-blue-700"
               >
                 {lang.name}
               </button>
-            ) : (
-              <span className="text-sm text-zinc-800">{lang.name}</span>
             )}
 
             <span className="justify-self-end text-xl leading-none" aria-hidden>
@@ -213,47 +228,45 @@ function TraducoesDoCardapio() {
             <button
               type="button"
               role="switch"
-              aria-checked={lang.enabled}
+              aria-checked={lang.is_enabled}
               aria-label={`Ativar ${lang.name}`}
-              onClick={() => toggleLanguage(lang.id)}
+              disabled={!canManage}
+              onClick={() => void toggleLanguage(lang)}
               className={cn(
-                'relative h-5 w-9 justify-self-end cursor-pointer rounded-full transition-colors',
-                lang.enabled ? 'bg-emerald-500' : 'bg-zinc-300'
+                'relative h-5 w-9 justify-self-end rounded-full transition-colors',
+                canManage ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
+                lang.is_enabled ? 'bg-emerald-500' : 'bg-zinc-300'
               )}
             >
               <span
                 className={cn(
                   'absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform',
-                  lang.enabled && 'translate-x-4'
+                  lang.is_enabled && 'translate-x-4'
                 )}
               />
             </button>
           </div>
         ))}
+
+        {languages.length === 0 && (
+          <EmptyRow>Nenhum idioma configurado.</EmptyRow>
+        )}
       </div>
     </div>
   )
 }
 
 function OfertasDoCardapio() {
-  const offers = [
-    {
-      id: '1',
-      title: 'Balde de Long Neck',
-      description: '6 cervejas a sua escolha acompanhada de batata frita',
-      visible: true,
-      image:
-        'https://images.unsplash.com/photo-1618885472179-5e474019f2a9?w=120&h=120&fit=crop&q=80',
-    },
-    {
-      id: '2',
-      title: 'Chopp Promo',
-      description: '300ml',
-      visible: true,
-      image:
-        'https://images.unsplash.com/photo-1608270586620-248524c67de9?w=120&h=120&fit=crop&q=80',
-    },
-  ]
+  const { data, loading, reload } = useMenuOverview()
+  const [offers, setOffers] = useState<MenuOffer[]>([])
+  const canManage = data?.permissions.manage ?? false
+  const drag = useMenuReorder('offers', setOffers, canManage, reload)
+
+  useEffect(() => {
+    if (data) setOffers(data.offers)
+  }, [data])
+
+  if (loading) return <SectionLoading />
 
   return (
     <div className="space-y-4">
@@ -270,8 +283,14 @@ function OfertasDoCardapio() {
 
       <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 sm:p-4">
         {offers.map((item) => (
-          <OfferRow key={item.id} item={item} />
+          <OfferRow key={item.id} item={item} drag={drag} />
         ))}
+
+        {offers.length === 0 && (
+          <div className="rounded-lg border border-zinc-200 bg-white px-6 py-12 text-center text-sm text-zinc-400">
+            Nenhuma oferta cadastrada.
+          </div>
+        )}
       </div>
 
       <button
@@ -287,37 +306,28 @@ function OfertasDoCardapio() {
   )
 }
 
-function OfferRow({
-  item,
-}: {
-  item: {
-    id: string
-    title: string
-    description: string
-    visible: boolean
-    image: string
-  }
-}) {
+function OfferRow({ item, drag }: { item: MenuOffer; drag: DragReorder }) {
   const [imgError, setImgError] = useState(false)
 
   return (
-    <div className="flex items-center gap-5 rounded-lg border border-zinc-200 bg-white px-3 py-3 sm:px-4">
-      <button
-        type="button"
-        className="shrink-0 cursor-grab text-zinc-400 hover:text-zinc-600"
-        aria-label="Reordenar"
-      >
-        <GripVertical size={16} />
-      </button>
+    <div
+      {...drag.itemProps(item.id)}
+      className={cn(
+        'flex items-center gap-5 rounded-lg border border-zinc-200 bg-white px-3 py-3 sm:px-4',
+        drag.isDragging(item.id) && 'opacity-50'
+      )}
+    >
+      <DragHandle drag={drag} id={item.id} />
 
-      {imgError ? (
+      {!item.image_url || imgError ? (
         <div className="ml-1 flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-xs text-zinc-500">
           Sem foto
         </div>
       ) : (
         <img
-          src={item.image}
+          src={item.image_url}
           alt={item.title}
+          draggable={false}
           onError={() => setImgError(true)}
           className="ml-1 h-16 w-16 shrink-0 rounded-md object-cover"
         />
@@ -325,13 +335,13 @@ function OfferRow({
 
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="font-semibold text-zinc-900">{item.title}</p>
-        <p className="text-sm text-zinc-500">{item.description}</p>
+        {item.description && (
+          <p className="text-sm text-zinc-500">{item.description}</p>
+        )}
       </div>
 
       <div className="flex w-[92px] shrink-0 flex-col items-end gap-2">
-        <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-white">
-          Visível
-        </span>
+        <VisibilityBadge visible={item.is_visible} />
         <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
           <IconAction label="Editar">
             <Pencil size={14} />
@@ -349,26 +359,16 @@ function OfferRow({
 }
 
 function DestaquesDoCardapio() {
-  const highlights = [
-    {
-      id: '1',
-      eyebrow: 'Chopp Promo',
-      title: 'Aproveite nosso Happy hour',
-      description: 'Chopp 300ml até as 20:00 por apenas R$5.99',
-      visible: true,
-      image:
-        'https://images.unsplash.com/photo-1608270586620-248524c67de9?w=160&h=100&fit=crop&q=80',
-    },
-    {
-      id: '2',
-      eyebrow: null as string | null,
-      title: 'Fritos Pie',
-      description: 'Confira nossa novidade Tex Mex!',
-      visible: false,
-      image:
-        'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?w=160&h=100&fit=crop&q=80',
-    },
-  ]
+  const { data, loading, reload } = useMenuOverview()
+  const [highlights, setHighlights] = useState<MenuHighlight[]>([])
+  const canManage = data?.permissions.manage ?? false
+  const drag = useMenuReorder('highlights', setHighlights, canManage, reload)
+
+  useEffect(() => {
+    if (data) setHighlights(data.highlights)
+  }, [data])
+
+  if (loading) return <SectionLoading />
 
   return (
     <div className="space-y-4">
@@ -394,8 +394,14 @@ function DestaquesDoCardapio() {
 
       <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 sm:p-4">
         {highlights.map((item) => (
-          <HighlightRow key={item.id} item={item} />
+          <HighlightRow key={item.id} item={item} drag={drag} />
         ))}
+
+        {highlights.length === 0 && (
+          <div className="rounded-lg border border-zinc-200 bg-white px-6 py-12 text-center text-sm text-zinc-400">
+            Nenhum destaque cadastrado.
+          </div>
+        )}
       </div>
 
       <button
@@ -413,45 +419,39 @@ function DestaquesDoCardapio() {
 
 function HighlightRow({
   item,
+  drag,
 }: {
-  item: {
-    id: string
-    eyebrow: string | null
-    title: string | null
-    description: string | null
-    visible: boolean
-    image: string
-  }
+  item: MenuHighlight
+  drag: DragReorder
 }) {
   const [imgError, setImgError] = useState(false)
 
   return (
-    <div className="flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-3 py-3 sm:px-4">
-      <button
-        type="button"
-        className="shrink-0 cursor-grab text-zinc-400 hover:text-zinc-600"
-        aria-label="Reordenar"
-      >
-        <GripVertical size={16} />
-      </button>
+    <div
+      {...drag.itemProps(item.id)}
+      className={cn(
+        'flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-3 py-3 sm:px-4',
+        drag.isDragging(item.id) && 'opacity-50'
+      )}
+    >
+      <DragHandle drag={drag} id={item.id} />
 
-      {imgError ? (
+      {!item.image_url || imgError ? (
         <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-xs text-zinc-500 sm:h-20 sm:w-28">
           Sem foto
         </div>
       ) : (
         <img
-          src={item.image}
+          src={item.image_url}
           alt={item.title || item.eyebrow || 'Destaque'}
+          draggable={false}
           onError={() => setImgError(true)}
           className="h-16 w-24 shrink-0 rounded-md object-cover sm:h-20 sm:w-28"
         />
       )}
 
       <div className="min-w-0 flex-1 space-y-0.5">
-        {item.eyebrow && (
-          <p className="text-xs text-zinc-400">{item.eyebrow}</p>
-        )}
+        {item.eyebrow && <p className="text-xs text-zinc-400">{item.eyebrow}</p>}
         {item.title && (
           <p className="font-semibold text-zinc-900">{item.title}</p>
         )}
@@ -461,14 +461,7 @@ function HighlightRow({
       </div>
 
       <div className="flex w-[92px] shrink-0 flex-col items-end gap-2">
-        <span
-          className={cn(
-            'rounded-full px-2 py-0.5 text-xs font-medium text-white',
-            item.visible ? 'bg-emerald-500' : 'bg-red-500'
-          )}
-        >
-          {item.visible ? 'Visível' : 'Invisível'}
-        </span>
+        <VisibilityBadge visible={item.is_visible} />
         <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
           <IconAction label="Editar">
             <Pencil size={14} />
@@ -486,57 +479,16 @@ function HighlightRow({
 }
 
 function MenusDoCardapio() {
-  const menus = [
-    {
-      id: '1',
-      name: 'OFERTAS',
-      description: 'Menu exclusivo para promoções',
-      icon: Percent,
-      canDelete: false,
-    },
-    {
-      id: '2',
-      name: 'DESTAQUES',
-      description: 'Menu exclusivo para destaques',
-      icon: Star,
-      canDelete: false,
-    },
-    {
-      id: '3',
-      name: 'CARDÁPIO',
-      description: null as string | null,
-      icon: UtensilsCrossed,
-      canDelete: true,
-    },
-    {
-      id: '4',
-      name: 'SOBREMESAS',
-      description: null,
-      icon: CakeSlice,
-      canDelete: false,
-    },
-    {
-      id: '5',
-      name: 'BEBIDAS',
-      description: null,
-      icon: CupSoda,
-      canDelete: true,
-    },
-    {
-      id: '6',
-      name: 'BEBIDAS ALCOÓLICAS',
-      description: null,
-      icon: Beer,
-      canDelete: true,
-    },
-    {
-      id: '7',
-      name: 'JOGOS',
-      description: null,
-      icon: Star,
-      canDelete: true,
-    },
-  ]
+  const { data, loading, reload } = useMenuOverview()
+  const [menus, setMenus] = useState<Menu[]>([])
+  const canManage = data?.permissions.manage ?? false
+  const drag = useMenuReorder('menus', setMenus, canManage, reload)
+
+  useEffect(() => {
+    if (data) setMenus(data.menus)
+  }, [data])
+
+  if (loading) return <SectionLoading />
 
   return (
     <div className="space-y-4">
@@ -553,22 +505,18 @@ function MenusDoCardapio() {
 
       <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
         {menus.map((menu, index) => {
-          const Icon = menu.icon
+          const Icon = MENU_ICONS[menu.icon] ?? UtensilsCrossed
           return (
             <div
               key={menu.id}
+              {...drag.itemProps(menu.id)}
               className={cn(
-                'flex items-center gap-5 px-4 py-3',
-                index < menus.length - 1 && 'border-b border-zinc-100'
+                'flex items-center gap-5 bg-white px-4 py-3',
+                index < menus.length - 1 && 'border-b border-zinc-100',
+                drag.isDragging(menu.id) && 'opacity-50'
               )}
             >
-              <button
-                type="button"
-                className="shrink-0 cursor-grab text-zinc-400 hover:text-zinc-600"
-                aria-label="Reordenar"
-              >
-                <GripVertical size={16} />
-              </button>
+              <DragHandle drag={drag} id={menu.id} />
 
               <div className="ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-white">
                 <Icon size={16} />
@@ -584,9 +532,7 @@ function MenusDoCardapio() {
               </div>
 
               <div className="flex w-[148px] shrink-0 items-center justify-end gap-2">
-                <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-white">
-                  Visível
-                </span>
+                <VisibilityBadge visible={menu.is_visible} />
                 <div className="flex w-[84px] items-center justify-end gap-1">
                   <IconAction label="Editar">
                     <Pencil size={14} />
@@ -594,18 +540,20 @@ function MenusDoCardapio() {
                   <IconAction label="Agendamento">
                     <Clock size={14} />
                   </IconAction>
-                  {menu.canDelete ? (
+                  {menu.is_system ? (
+                    <span className="inline-flex h-7 w-7" aria-hidden />
+                  ) : (
                     <IconAction label="Excluir">
                       <Trash2 size={14} />
                     </IconAction>
-                  ) : (
-                    <span className="inline-flex h-7 w-7" aria-hidden />
                   )}
                 </div>
               </div>
             </div>
           )
         })}
+
+        {menus.length === 0 && <EmptyRow>Nenhum menu cadastrado.</EmptyRow>}
       </div>
 
       <button
@@ -622,66 +570,29 @@ function MenusDoCardapio() {
 }
 
 function CategoriasDoCardapio() {
-  const [selectedMenu, setSelectedMenu] = useState('Todas as categorias')
+  const { data, loading, reload } = useMenuOverview()
+  const [categories, setCategories] = useState<MenuCategory[]>([])
+  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
+  const canManage = data?.permissions.manage ?? false
+  const drag = useMenuReorder('categories', setCategories, canManage, reload)
 
-  const categoryMenus = [
-    'Todas as categorias',
-    'MENU: CARDÁPIO',
-    'MENU: JOGOS',
-  ]
+  useEffect(() => {
+    if (data) setCategories(data.categories)
+  }, [data])
 
-  const categories = [
-    {
-      id: '1',
-      name: 'PORÇÕES',
-      productsCount: 14,
-      printer: null as string | null,
-      menu: 'MENU: CARDÁPIO',
-      visible: true,
-      available: true,
-    },
-    {
-      id: '2',
-      name: 'ACOMPANHAMENTOS',
-      productsCount: 5,
-      printer: null,
-      menu: 'MENU: CARDÁPIO',
-      visible: true,
-      available: true,
-    },
-    {
-      id: '3',
-      name: 'BURGER DE CARNE',
-      productsCount: 5,
-      printer: null,
-      menu: 'MENU: CARDÁPIO',
-      visible: true,
-      available: true,
-    },
-    {
-      id: '4',
-      name: 'BURGER DE FRANGO',
-      productsCount: 5,
-      printer: null,
-      menu: 'MENU: CARDÁPIO',
-      visible: true,
-      available: true,
-    },
-    {
-      id: '5',
-      name: 'JOGOS',
-      productsCount: 13,
-      printer: 'MP 4200 III',
-      menu: 'MENU: JOGOS',
-      visible: true,
-      available: true,
-    },
-  ]
+  const menus = useMemo(
+    () =>
+      (data?.menus ?? []).filter((menu) =>
+        categories.some((category) => category.menu_id === menu.id)
+      ),
+    [data, categories]
+  )
 
   const filtered = categories.filter(
-    (category) =>
-      selectedMenu === 'Todas as categorias' || category.menu === selectedMenu
+    (category) => !selectedMenuId || category.menu_id === selectedMenuId
   )
+
+  if (loading) return <SectionLoading />
 
   return (
     <div className="space-y-4">
@@ -689,13 +600,19 @@ function CategoriasDoCardapio() {
         <div className="space-y-3">
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Categorias</h1>
           <div className="flex flex-wrap gap-2">
-            {categoryMenus.map((menu) => (
+            <Pill
+              active={selectedMenuId === null}
+              onClick={() => setSelectedMenuId(null)}
+            >
+              {ALL_CATEGORIES}
+            </Pill>
+            {menus.map((menu) => (
               <Pill
-                key={menu}
-                active={selectedMenu === menu}
-                onClick={() => setSelectedMenu(menu)}
+                key={menu.id}
+                active={selectedMenuId === menu.id}
+                onClick={() => setSelectedMenuId(menu.id)}
               >
-                {menu}
+                {`MENU: ${menu.name}`}
               </Pill>
             ))}
           </div>
@@ -723,25 +640,21 @@ function CategoriasDoCardapio() {
         {filtered.map((category, index) => (
           <div
             key={category.id}
+            {...drag.itemProps(category.id)}
             className={cn(
               'flex items-center gap-3 px-4 py-3',
-              index % 2 === 1 && 'bg-zinc-50',
-              index < filtered.length - 1 && 'border-b border-zinc-100'
+              index % 2 === 1 ? 'bg-zinc-50' : 'bg-white',
+              index < filtered.length - 1 && 'border-b border-zinc-100',
+              drag.isDragging(category.id) && 'opacity-50'
             )}
           >
-            <button
-              type="button"
-              className="shrink-0 cursor-grab text-zinc-400 hover:text-zinc-600"
-              aria-label="Reordenar"
-            >
-              <GripVertical size={16} />
-            </button>
+            <DragHandle drag={drag} id={category.id} />
 
             <div className="min-w-0 flex-1">
               <p className="font-semibold uppercase text-zinc-900">{category.name}</p>
               <p className="mt-0.5 text-sm text-zinc-500 sm:hidden">
                 {category.printer ? `${category.printer} · ` : ''}
-                {category.productsCount} produtos associados
+                {formatProductsCount(category.products_count)}
               </p>
             </div>
 
@@ -749,17 +662,17 @@ function CategoriasDoCardapio() {
               {category.printer && (
                 <span className="mr-3 text-zinc-400">{category.printer}</span>
               )}
-              {category.productsCount} produtos associados
+              {formatProductsCount(category.products_count)}
             </div>
 
             <div className="flex shrink-0 flex-col items-end gap-2">
               <div className="flex flex-col items-end gap-1">
-                {category.visible && (
+                {category.is_visible && (
                   <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-white">
                     Visível
                   </span>
                 )}
-                {category.available && (
+                {category.is_available && (
                   <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-medium text-white">
                     Disponível
                   </span>
@@ -781,9 +694,7 @@ function CategoriasDoCardapio() {
         ))}
 
         {filtered.length === 0 && (
-          <div className="px-6 py-12 text-center text-sm text-zinc-400">
-            Nenhuma categoria encontrada para este filtro.
-          </div>
+          <EmptyRow>Nenhuma categoria encontrada para este filtro.</EmptyRow>
         )}
       </div>
 
@@ -801,28 +712,72 @@ function CategoriasDoCardapio() {
 }
 
 function ProdutosDoCardapio() {
-  const [selectedMenu, setSelectedMenu] = useState('Todos os Menus')
-  const [selectedCategory, setSelectedCategory] = useState('PORÇÕES')
-  const [items, setItems] = useState(MOCK_ITEMS)
+  const { data, loading, reload } = useMenuOverview()
+  const [products, setProducts] = useState<MenuProduct[]>([])
+  const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
+  const canManage = data?.permissions.manage ?? false
+  const drag = useMenuReorder('products', setProducts, canManage, reload)
 
-  const filtered = useMemo(() => {
-    return items.filter((item) => {
-      const menuOk =
-        selectedMenu === 'Todos os Menus' || item.menu === selectedMenu
-      const categoryOk =
-        selectedCategory === 'Todas as categorias' ||
-        item.category === selectedCategory
-      return menuOk && categoryOk
-    })
-  }, [items, selectedMenu, selectedCategory])
+  useEffect(() => {
+    if (data) setProducts(data.products)
+  }, [data])
 
-  function toggleRecommend(id: string) {
-    setItems((prev) =>
+  const allCategories = useMemo(() => data?.categories ?? [], [data])
+
+  const menus = useMemo(
+    () =>
+      (data?.menus ?? []).filter((menu) =>
+        allCategories.some((category) => category.menu_id === menu.id)
+      ),
+    [data, allCategories]
+  )
+
+  const categories = useMemo(
+    () =>
+      allCategories.filter(
+        (category) => !selectedMenuId || category.menu_id === selectedMenuId
+      ),
+    [allCategories, selectedMenuId]
+  )
+
+  const visibleCategoryIds = useMemo(
+    () =>
+      new Set(
+        (selectedCategoryId
+          ? categories.filter((category) => category.id === selectedCategoryId)
+          : categories
+        ).map((category) => category.id)
+      ),
+    [categories, selectedCategoryId]
+  )
+
+  const filtered = useMemo(
+    () => products.filter((product) => visibleCategoryIds.has(product.category_id)),
+    [products, visibleCategoryIds]
+  )
+
+  function selectMenu(menuId: string | null) {
+    setSelectedMenuId(menuId)
+    setSelectedCategoryId(null)
+  }
+
+  async function toggleRecommend(product: MenuProduct) {
+    const next = !product.is_recommended
+    setProducts((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, recommend: !item.recommend } : item
+        item.id === product.id ? { ...item, is_recommended: next } : item
       )
     )
+    try {
+      await updateMenuProduct(product.id, { is_recommended: next })
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar o produto.'))
+      void reload()
+    }
   }
+
+  if (loading) return <SectionLoading />
 
   return (
     <div className="space-y-4">
@@ -832,13 +787,16 @@ function ProdutosDoCardapio() {
 
       {/* Menus */}
       <div className="flex flex-wrap gap-2">
-        {MENUS.map((menu) => (
+        <Pill active={selectedMenuId === null} onClick={() => selectMenu(null)}>
+          {ALL_MENUS}
+        </Pill>
+        {menus.map((menu) => (
           <Pill
-            key={menu}
-            active={selectedMenu === menu}
-            onClick={() => setSelectedMenu(menu)}
+            key={menu.id}
+            active={selectedMenuId === menu.id}
+            onClick={() => selectMenu(menu.id)}
           >
-            {menu}
+            {`MENU: ${menu.name}`}
           </Pill>
         ))}
       </div>
@@ -847,13 +805,19 @@ function ProdutosDoCardapio() {
 
       {/* Categorias */}
       <div className="flex flex-wrap items-center gap-2">
-        {CATEGORIES.map((category) => (
+        <Pill
+          active={selectedCategoryId === null}
+          onClick={() => setSelectedCategoryId(null)}
+        >
+          {ALL_CATEGORIES}
+        </Pill>
+        {categories.map((category) => (
           <Pill
-            key={category}
-            active={selectedCategory === category}
-            onClick={() => setSelectedCategory(category)}
+            key={category.id}
+            active={selectedCategoryId === category.id}
+            onClick={() => setSelectedCategoryId(category.id)}
           >
-            {category}
+            {category.name}
           </Pill>
         ))}
         <button
@@ -896,7 +860,9 @@ function ProdutosDoCardapio() {
           <ProductRow
             key={item.id}
             item={item}
-            onToggleRecommend={() => toggleRecommend(item.id)}
+            drag={drag}
+            canManage={canManage}
+            onToggleRecommend={() => void toggleRecommend(item)}
           />
         ))}
 
@@ -945,32 +911,37 @@ function Pill({
 
 function ProductRow({
   item,
+  drag,
+  canManage,
   onToggleRecommend,
 }: {
-  item: MenuItem
+  item: MenuProduct
+  drag: DragReorder
+  canManage: boolean
   onToggleRecommend: () => void
 }) {
   const [imgError, setImgError] = useState(false)
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-zinc-50/80 p-3 sm:p-4">
+    <div
+      {...drag.itemProps(item.id)}
+      className={cn(
+        'rounded-lg border border-zinc-200 bg-zinc-50/80 p-3 sm:p-4',
+        drag.isDragging(item.id) && 'opacity-50'
+      )}
+    >
       <div className="flex gap-3">
-        <button
-          type="button"
-          className="mt-1 shrink-0 cursor-grab text-zinc-400 hover:text-zinc-600"
-          aria-label="Reordenar"
-        >
-          <GripVertical size={16} />
-        </button>
+        <DragHandle drag={drag} id={item.id} className="mt-1" />
 
-        {imgError ? (
+        {!item.image_url || imgError ? (
           <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-xs text-zinc-500 sm:h-20 sm:w-20">
             Sem foto
           </div>
         ) : (
           <img
-            src={item.image}
+            src={item.image_url}
             alt={item.name}
+            draggable={false}
             onError={() => setImgError(true)}
             className="h-16 w-16 shrink-0 rounded-md object-cover sm:h-20 sm:w-20"
           />
@@ -980,7 +951,9 @@ function ProductRow({
           <div className="flex flex-col gap-3 lg:flex-row lg:justify-between">
             <div className="min-w-0 space-y-1">
               <p className="font-semibold text-zinc-900">{item.name}</p>
-              <p className="text-sm text-zinc-500">{item.description}</p>
+              {item.description && (
+                <p className="text-sm text-zinc-500">{item.description}</p>
+              )}
               {item.modifiers.length > 0 && (
                 <div className="space-y-0.5 pt-1">
                   {item.modifiers.map((modifier) => (
@@ -994,27 +967,38 @@ function ProductRow({
 
             <div className="flex shrink-0 flex-col items-start gap-2 lg:items-end">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-zinc-800">{item.price}</span>
+                <span className="text-sm font-semibold text-zinc-800">
+                  {formatPrice(item.price_cents)}
+                </span>
                 <Eye size={16} className="text-zinc-400" />
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {item.visible && (
+                {item.is_visible && (
                   <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-white">
                     Visível
                   </span>
                 )}
-                {item.available && (
+                {item.is_available && (
                   <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-medium text-white">
                     Disponível
                   </span>
                 )}
-                <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-zinc-200 px-2 py-0.5 text-xs text-zinc-600">
+                <label
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full bg-zinc-200 px-2 py-0.5 text-xs text-zinc-600',
+                    canManage ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
+                  )}
+                >
                   <input
                     type="checkbox"
-                    checked={item.recommend}
+                    checked={item.is_recommended}
+                    disabled={!canManage}
                     onChange={onToggleRecommend}
-                    className="h-3 w-3 cursor-pointer rounded border-zinc-300"
+                    className={cn(
+                      'h-3 w-3 rounded border-zinc-300',
+                      canManage ? 'cursor-pointer' : 'cursor-not-allowed'
+                    )}
                   />
                   Recomendar
                 </label>
@@ -1042,6 +1026,69 @@ function ProductRow({
         </div>
       </div>
     </div>
+  )
+}
+
+function formatProductsCount(count: number): string {
+  return count === 1 ? '1 produto associado' : `${count} produtos associados`
+}
+
+function SectionLoading() {
+  return (
+    <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center text-sm text-zinc-500">
+      Carregando cardápio...
+    </div>
+  )
+}
+
+function EmptyRow({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="px-6 py-12 text-center text-sm text-zinc-400">{children}</div>
+  )
+}
+
+function VisibilityBadge({ visible }: { visible: boolean }) {
+  return (
+    <span
+      className={cn(
+        'rounded-full px-2 py-0.5 text-xs font-medium text-white',
+        visible ? 'bg-emerald-500' : 'bg-red-500'
+      )}
+    >
+      {visible ? 'Visível' : 'Invisível'}
+    </span>
+  )
+}
+
+function DragHandle({
+  drag,
+  id,
+  className,
+}: {
+  drag: DragReorder
+  id: string
+  className?: string
+}) {
+  const label = drag.enabled
+    ? 'Arrastar para reordenar'
+    : 'Você não tem permissão para reordenar'
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      {...drag.handleProps(id)}
+      className={cn(
+        'shrink-0 text-zinc-400 transition-colors',
+        drag.enabled
+          ? 'cursor-grab hover:text-zinc-600 active:cursor-grabbing'
+          : 'cursor-not-allowed opacity-50',
+        className
+      )}
+    >
+      <GripVertical size={16} />
+    </button>
   )
 }
 
