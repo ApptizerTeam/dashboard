@@ -140,6 +140,8 @@ export async function updateMenuCategory(
     menu_id?: string
     description?: string | null
     printer_id?: string | null
+    is_visible?: boolean
+    is_available?: boolean
   }
 ): Promise<MenuCategory> {
   const { data } = await api.patch<{ category: MenuCategory }>(

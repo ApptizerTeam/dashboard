@@ -34,6 +34,7 @@ import { toast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { ACCEPTED_IMAGE_TYPES, ImageError, prepareImageUpload } from '@/lib/image'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
@@ -587,6 +588,8 @@ function CategoriasDoCardapio() {
   const [categories, setCategories] = useState<MenuCategory[]>([])
   const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
   const [editing, setEditing] = useState<MenuCategory | null>(null)
+  const [hiding, setHiding] = useState<MenuCategory | null>(null)
+  const [savingStatus, setSavingStatus] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('categories', setCategories, canManage, reload)
 
@@ -599,6 +602,41 @@ function CategoriasDoCardapio() {
       prev.map((category) => (category.id === saved.id ? saved : category))
     )
     setEditing(null)
+  }
+
+  async function applyStatus(
+    category: MenuCategory,
+    patch: { is_visible?: boolean; is_available?: boolean }
+  ) {
+    setCategories((prev) =>
+      prev.map((item) => (item.id === category.id ? { ...item, ...patch } : item))
+    )
+    try {
+      const saved = await updateMenuCategory(category.id, patch)
+      setCategories((prev) =>
+        prev.map((item) => (item.id === saved.id ? saved : item))
+      )
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar a categoria.'))
+      void reload()
+    }
+  }
+
+  /** Esconder afeta o que o cliente vê no tablet, então pede confirmação; exibir não. */
+  function toggleVisible(category: MenuCategory) {
+    if (category.is_visible) {
+      setHiding(category)
+      return
+    }
+    void applyStatus(category, { is_visible: true })
+  }
+
+  async function confirmHide() {
+    if (!hiding) return
+    setSavingStatus(true)
+    await applyStatus(hiding, { is_visible: false })
+    setSavingStatus(false)
+    setHiding(null)
   }
 
   const menus = useMemo(
@@ -690,16 +728,34 @@ function CategoriasDoCardapio() {
 
             <div className="flex shrink-0 flex-col items-end gap-2">
               <div className="flex flex-col items-end gap-1">
-                {category.is_visible && (
-                  <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-white">
-                    Visível
-                  </span>
-                )}
-                {category.is_available && (
-                  <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-medium text-white">
-                    Disponível
-                  </span>
-                )}
+                <StatusBadge
+                  on={category.is_visible}
+                  tone="visibility"
+                  onLabel="Visível"
+                  offLabel="Invisível"
+                  hint={
+                    category.is_visible
+                      ? 'Clique para esconder esta categoria'
+                      : 'Clique para exibir esta categoria'
+                  }
+                  disabled={!canManage}
+                  onClick={() => toggleVisible(category)}
+                />
+                <StatusBadge
+                  on={category.is_available}
+                  tone="availability"
+                  onLabel="Disponível"
+                  offLabel="Indisponível"
+                  hint={
+                    category.is_available
+                      ? 'Clique para marcar como indisponível'
+                      : 'Clique para marcar como disponível'
+                  }
+                  disabled={!canManage}
+                  onClick={() =>
+                    void applyStatus(category, { is_available: !category.is_available })
+                  }
+                />
               </div>
               <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
                 <IconAction
@@ -746,7 +802,67 @@ function CategoriasDoCardapio() {
           onSaved={applySaved}
         />
       )}
+
+      {hiding && (
+        <ConfirmDialog
+          busy={savingStatus}
+          onCancel={() => setHiding(null)}
+          onConfirm={() => void confirmHide()}
+          message={
+            <>
+              <p>
+                Ao esconder essa categoria, os produtos também serão escondidos no
+                tablet.
+              </p>
+              <p>Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
     </div>
+  )
+}
+
+const STATUS_TONES = {
+  visibility: { on: 'bg-emerald-500', off: 'bg-red-500' },
+  availability: { on: 'bg-amber-400', off: 'bg-zinc-400' },
+} as const
+
+function StatusBadge({
+  on,
+  tone,
+  onLabel,
+  offLabel,
+  hint,
+  disabled,
+  onClick,
+}: {
+  on: boolean
+  tone: keyof typeof STATUS_TONES
+  onLabel: string
+  offLabel: string
+  hint: string
+  disabled?: boolean
+  onClick: () => void
+}) {
+  const label = on ? onLabel : offLabel
+
+  return (
+    <Tooltip content={disabled ? 'Você não tem permissão para alterar' : hint}>
+      <button
+        type="button"
+        aria-pressed={on}
+        aria-disabled={disabled}
+        onClick={disabled ? undefined : onClick}
+        className={cn(
+          'rounded-full px-2 py-0.5 text-xs font-medium text-white transition-opacity',
+          STATUS_TONES[tone][on ? 'on' : 'off'],
+          disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:opacity-85'
+        )}
+      >
+        {label}
+      </button>
+    </Tooltip>
   )
 }
 
