@@ -14,7 +14,6 @@ import {
   Plus,
   Filter,
   GripVertical,
-  Eye,
   Pencil,
   Copy,
   Clock,
@@ -41,17 +40,23 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
 import {
   CATEGORY_DESCRIPTION_MAX,
+  PRODUCT_DESCRIPTION_MAX,
+  PRODUCT_NAME_MAX,
   createMenuCategory,
+  createMenuProduct,
   deleteMenuCategory,
+  deleteMenuProduct,
   getCategorySchedules,
   getMenuOverview,
   removeMenuCategoryImage,
+  removeMenuProductImage,
   reorderMenuResource,
   replaceCategorySchedules,
   updateMenuCategory,
   updateMenuLanguage,
   updateMenuProduct,
   uploadMenuCategoryImage,
+  uploadMenuProductImage,
   type Menu,
   type MenuCategory,
   type MenuHighlight,
@@ -1779,6 +1784,12 @@ function ProdutosDoCardapio() {
   const [products, setProducts] = useState<MenuProduct[]>([])
   const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
+  const [editing, setEditing] = useState<MenuProduct | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [deletingProduct, setDeletingProduct] = useState<MenuProduct | null>(null)
+  const [hidingProduct, setHidingProduct] = useState<MenuProduct | null>(null)
+  const [visibility, setVisibility] = useState<VisibilityFilterValue>('all')
+  const [savingStatus, setSavingStatus] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('products', setProducts, canManage, reload)
 
@@ -1820,8 +1831,7 @@ function ProdutosDoCardapio() {
     [products]
   )
 
-  /** Produtos órfãos não pertencem a menu nenhum, então só aparecem sem filtro de menu. */
-  const filtered = useMemo(() => {
+  const inFilter = useMemo(() => {
     if (selectedCategoryId === UNCATEGORIZED) {
       return products.filter((product) => !product.category_id)
     }
@@ -1832,9 +1842,83 @@ function ProdutosDoCardapio() {
     )
   }, [products, visibleCategoryIds, selectedMenuId, selectedCategoryId])
 
+  const productCounts = useMemo(
+    () => ({
+      total: inFilter.length,
+      visible: inFilter.filter((p) => p.is_visible).length,
+      invisible: inFilter.filter((p) => !p.is_visible).length,
+    }),
+    [inFilter]
+  )
+
+  const filtered = useMemo(
+    () =>
+      inFilter.filter((product) => {
+        if (visibility === 'visible') return product.is_visible
+        if (visibility === 'invisible') return !product.is_visible
+        return true
+      }),
+    [inFilter, visibility]
+  )
+
   function selectMenu(menuId: string | null) {
     setSelectedMenuId(menuId)
     setSelectedCategoryId(null)
+  }
+
+  function applyProductSaved(saved: MenuProduct) {
+    setProducts((prev) =>
+      prev.some((p) => p.id === saved.id)
+        ? prev.map((p) => (p.id === saved.id ? saved : p))
+        : [...prev, saved]
+    )
+    setEditing(null)
+    setCreating(false)
+  }
+
+  async function applyProductStatus(
+    product: MenuProduct,
+    patch: { is_visible?: boolean; is_available?: boolean }
+  ) {
+    setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, ...patch } : p)))
+    try {
+      const saved = await updateMenuProduct(product.id, patch)
+      setProducts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)))
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar o produto.'))
+      void reload()
+    }
+  }
+
+  function toggleProductVisible(product: MenuProduct) {
+    if (product.is_visible) {
+      setHidingProduct(product)
+      return
+    }
+    void applyProductStatus(product, { is_visible: true })
+  }
+
+  async function confirmProductHide() {
+    if (!hidingProduct) return
+    setSavingStatus(true)
+    await applyProductStatus(hidingProduct, { is_visible: false })
+    setSavingStatus(false)
+    setHidingProduct(null)
+  }
+
+  async function confirmProductDelete() {
+    if (!deletingProduct) return
+    setSavingStatus(true)
+    try {
+      await deleteMenuProduct(deletingProduct.id)
+      setProducts((prev) => prev.filter((p) => p.id !== deletingProduct.id))
+      toast.success('Produto excluído.')
+      setDeletingProduct(null)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível excluir o produto.'))
+    } finally {
+      setSavingStatus(false)
+    }
   }
 
   async function toggleRecommend(product: MenuProduct) {
@@ -1856,9 +1940,32 @@ function ProdutosDoCardapio() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
-        Itens do cardápio
-      </h1>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+          Itens do cardápio
+        </h1>
+        <div className="flex flex-wrap gap-2 lg:pt-1">
+          <button
+            type="button"
+            disabled={!canManage}
+            onClick={() => setCreating(true)}
+            className={cn(
+              'inline-flex h-9 items-center gap-1 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors',
+              canManage
+                ? 'cursor-pointer hover:bg-emerald-600'
+                : 'cursor-not-allowed opacity-60'
+            )}
+          >
+            <Plus size={14} />
+            Adicionar Novo Item
+          </button>
+          <VisibilityFilter
+            counts={productCounts}
+            value={visibility}
+            onApply={setVisibility}
+          />
+        </div>
+      </div>
 
       {/* Menus */}
       <div className="flex flex-wrap gap-2">
@@ -1903,38 +2010,6 @@ function ProdutosDoCardapio() {
             Sem categoria
           </Pill>
         )}
-        <button
-          type="button"
-          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-blue-600 px-3 text-sm font-medium text-white transition-colors hover:bg-blue-700"
-        >
-          <Plus size={14} />
-          Adicionar Categoria
-        </button>
-      </div>
-
-      {/* Ações */}
-      <div className="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
-        >
-          <Plus size={14} />
-          Adicionar Novo Item
-        </button>
-        <button
-          type="button"
-          className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
-        >
-          <Plus size={14} />
-          Modelos de Opções
-        </button>
-        <button
-          type="button"
-          className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
-        >
-          <Filter size={14} />
-          Filtro
-        </button>
       </div>
 
       {/* Lista */}
@@ -1946,6 +2021,12 @@ function ProdutosDoCardapio() {
             drag={drag}
             canManage={canManage}
             onToggleRecommend={() => void toggleRecommend(item)}
+            onEdit={() => setEditing(item)}
+            onToggleVisible={() => toggleProductVisible(item)}
+            onToggleAvailable={() =>
+              void applyProductStatus(item, { is_available: !item.is_available })
+            }
+            onDelete={() => setDeletingProduct(item)}
           />
         ))}
 
@@ -1958,12 +2039,342 @@ function ProdutosDoCardapio() {
 
       <button
         type="button"
-        className="flex h-11 w-full cursor-pointer items-center justify-center gap-1 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+        disabled={!canManage}
+        onClick={() => setCreating(true)}
+        className={cn(
+          'flex h-11 w-full items-center justify-center gap-1 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors',
+          canManage
+            ? 'cursor-pointer hover:bg-emerald-600'
+            : 'cursor-not-allowed opacity-60'
+        )}
       >
         <Plus size={16} />
         Adicionar Novo Item
       </button>
+
+      {(editing || creating) && (
+        <ProdutoModal
+          product={editing}
+          defaultCategoryId={
+            selectedCategoryId && selectedCategoryId !== UNCATEGORIZED
+              ? selectedCategoryId
+              : null
+          }
+          categories={allCategories}
+          onClose={() => {
+            setEditing(null)
+            setCreating(false)
+          }}
+          onSaved={applyProductSaved}
+        />
+      )}
+
+      {hidingProduct && (
+        <ConfirmDialog
+          busy={savingStatus}
+          onCancel={() => setHidingProduct(null)}
+          onConfirm={() => void confirmProductHide()}
+          message={
+            <>
+              <p>
+                O produto <strong>{hidingProduct.name}</strong> ficará invisível no
+                cardápio.
+              </p>
+              <p>Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
+
+      {deletingProduct && (
+        <ConfirmDialog
+          busy={savingStatus}
+          confirmLabel="EXCLUIR"
+          onCancel={() => setDeletingProduct(null)}
+          onConfirm={() => void confirmProductDelete()}
+          message={
+            <>
+              <p>
+                O produto <strong>{deletingProduct.name}</strong> será excluído
+                permanentemente.
+              </p>
+              <p>Essa ação não pode ser desfeita. Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
     </div>
+  )
+}
+
+/** Criar e editar compartilham o mesmo formulário; `product` nulo significa criação. */
+function ProdutoModal({
+  product,
+  defaultCategoryId,
+  categories,
+  onClose,
+  onSaved,
+}: {
+  product: MenuProduct | null
+  defaultCategoryId: string | null
+  categories: MenuCategory[]
+  onClose: () => void
+  onSaved: (product: MenuProduct) => void
+}) {
+  const [name, setName] = useState(product?.name ?? '')
+  const [categoryId, setCategoryId] = useState<string>(
+    product?.category_id ?? defaultCategoryId ?? ''
+  )
+  const [description, setDescription] = useState(product?.description ?? '')
+  const [priceBrl, setPriceBrl] = useState(
+    product ? (product.price_cents / 100).toFixed(2) : ''
+  )
+  const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null)
+  const [photoRemoved, setPhotoRemoved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const preview = photo?.preview ?? (photoRemoved ? null : (product?.image_url ?? null))
+
+  const priceCents = useMemo(() => {
+    const n = parseFloat(priceBrl.replace(',', '.'))
+    return isNaN(n) ? null : Math.round(n * 100)
+  }, [priceBrl])
+
+  const canSubmit =
+    name.trim().length > 0 && priceCents !== null && priceCents >= 0 && !saving
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  useEffect(
+    () => () => {
+      if (photo) URL.revokeObjectURL(photo.preview)
+    },
+    [photo]
+  )
+
+  async function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const blob = await prepareImageUpload(file)
+      setPhoto({ blob, preview: URL.createObjectURL(blob) })
+      setPhotoRemoved(false)
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError ? error.message : 'Não foi possível processar a imagem.'
+      )
+    }
+  }
+
+  function clearPhoto() {
+    setPhoto(null)
+    setPhotoRemoved(true)
+  }
+
+  async function save() {
+    if (priceCents === null) return
+    setSaving(true)
+    const fields = {
+      name: name.trim(),
+      category_id: categoryId || null,
+      description: description.trim() || null,
+      price_cents: priceCents,
+    }
+
+    try {
+      let saved = product
+        ? await updateMenuProduct(product.id, fields)
+        : await createMenuProduct(fields)
+
+      if (photo) {
+        saved = await uploadMenuProductImage(saved.id, photo.blob)
+      } else if (photoRemoved && product?.image_url) {
+        saved = await removeMenuProductImage(saved.id)
+      }
+
+      toast.success(product ? 'Produto atualizado.' : 'Produto criado.')
+      onSaved(saved)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível salvar o produto.'))
+      setSaving(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="product-modal-title"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+          <h2 id="product-modal-title" className="text-lg font-semibold text-zinc-800">
+            {product ? 'Editar Produto' : 'Adicionar Novo Produto'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-5 overflow-y-auto px-6 py-5">
+          <Field
+            label="Foto"
+            hint="Aparece na listagem do cardápio. Use uma imagem quadrada; ela é reduzida automaticamente antes do envio."
+          >
+            <input
+              ref={fileInput}
+              type="file"
+              accept={ACCEPTED_IMAGE_TYPES}
+              onChange={(event) => void pickPhoto(event)}
+              className="hidden"
+            />
+            {preview ? (
+              <div className="w-[100px]">
+                <div className="relative h-[100px] w-[100px]">
+                  <img
+                    src={preview}
+                    alt="Foto do produto"
+                    className="h-full w-full rounded-md border border-zinc-200 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={clearPhoto}
+                    aria-label="Remover foto"
+                    className="absolute -top-2 -right-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-zinc-800 text-white transition-colors hover:bg-zinc-900"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  className="mt-1.5 w-full cursor-pointer text-xs text-blue-600 transition-colors hover:text-blue-700"
+                >
+                  Trocar foto
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="flex h-[100px] w-[100px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-zinc-300 bg-zinc-50 text-zinc-500 transition-colors hover:bg-zinc-100"
+              >
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-zinc-400">
+                  <Plus size={14} />
+                </span>
+                <span className="text-[11px] font-medium leading-tight uppercase">
+                  Adicionar
+                  <br />
+                  foto
+                </span>
+              </button>
+            )}
+          </Field>
+
+          <Field label="Nome" htmlFor="product-name">
+            <Input
+              id="product-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={PRODUCT_NAME_MAX}
+              placeholder="Nome do produto"
+              autoFocus={!product}
+              className="h-10 border-zinc-300"
+            />
+          </Field>
+
+          <Field label="Categoria" htmlFor="product-category">
+            <select
+              id="product-category"
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+              className="h-10 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-800"
+            >
+              <option value="">Sem categoria</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Preço" htmlFor="product-price">
+            <div className="flex h-10 items-center overflow-hidden rounded-md border border-zinc-300">
+              <span className="flex h-full items-center bg-zinc-100 px-3 text-sm text-zinc-500">
+                R$
+              </span>
+              <Input
+                id="product-price"
+                type="text"
+                inputMode="decimal"
+                value={priceBrl}
+                onChange={(event) => setPriceBrl(event.target.value)}
+                placeholder="0,00"
+                className="h-full rounded-none border-0 border-l border-zinc-300 shadow-none"
+              />
+            </div>
+            {priceCents === null && priceBrl.length > 0 && (
+              <p className="mt-1 text-xs text-red-500">Valor inválido.</p>
+            )}
+          </Field>
+
+          <Field label="Descrição" htmlFor="product-description">
+            <textarea
+              id="product-description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              maxLength={PRODUCT_DESCRIPTION_MAX}
+              rows={3}
+              placeholder="Descrição do produto"
+              className="w-full resize-y rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-800 placeholder:text-zinc-400"
+            />
+            <p className="mt-1 text-right text-xs text-zinc-400">
+              {description.length}/{PRODUCT_DESCRIPTION_MAX}
+            </p>
+          </Field>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 bg-zinc-50 px-6 py-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+          >
+            FECHAR
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => void save()}
+            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? 'Salvando...' : 'SALVAR'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
   )
 }
 
@@ -1997,11 +2408,19 @@ function ProductRow({
   drag,
   canManage,
   onToggleRecommend,
+  onEdit,
+  onToggleVisible,
+  onToggleAvailable,
+  onDelete,
 }: {
   item: MenuProduct
   drag: DragReorder
   canManage: boolean
   onToggleRecommend: () => void
+  onEdit: () => void
+  onToggleVisible: () => void
+  onToggleAvailable: () => void
+  onDelete: () => void
 }) {
   const [imgError, setImgError] = useState(false)
 
@@ -2049,24 +2468,40 @@ function ProductRow({
             </div>
 
             <div className="flex shrink-0 flex-col items-start gap-2 lg:items-end">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-zinc-800">
-                  {formatPrice(item.price_cents)}
-                </span>
-                <Eye size={16} className="text-zinc-400" />
+              <span className="text-sm font-semibold text-zinc-800">
+                {formatPrice(item.price_cents)}
+              </span>
+
+              <div className="flex flex-col items-end gap-1">
+                <StatusBadge
+                  on={item.is_visible}
+                  tone="visibility"
+                  onLabel="Visível"
+                  offLabel="Invisível"
+                  hint={
+                    item.is_visible
+                      ? 'Clique para esconder este produto'
+                      : 'Clique para exibir este produto'
+                  }
+                  disabled={!canManage}
+                  onClick={onToggleVisible}
+                />
+                <StatusBadge
+                  on={item.is_available}
+                  tone="availability"
+                  onLabel="Disponível"
+                  offLabel="Indisponível"
+                  hint={
+                    item.is_available
+                      ? 'Clique para marcar como indisponível'
+                      : 'Clique para marcar como disponível'
+                  }
+                  disabled={!canManage}
+                  onClick={onToggleAvailable}
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {item.is_visible && (
-                  <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-medium text-white">
-                    Visível
-                  </span>
-                )}
-                {item.is_available && (
-                  <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-medium text-white">
-                    Disponível
-                  </span>
-                )}
                 <label
                   className={cn(
                     'inline-flex items-center gap-1 rounded-full bg-zinc-200 px-2 py-0.5 text-xs text-zinc-600',
@@ -2087,20 +2522,27 @@ function ProductRow({
                 </label>
               </div>
 
-              <div className="flex items-center gap-1">
-                <IconAction label="Editar">
+              <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
+                <IconAction
+                  label={canManage ? 'Editar produto' : 'Você não tem permissão para editar'}
+                  disabled={!canManage}
+                  onClick={onEdit}
+                >
                   <Pencil size={14} />
                 </IconAction>
-                <IconAction label="Duplicar">
-                  <Copy size={14} />
-                </IconAction>
-                <IconAction label="Agendamento">
+                <IconAction label="Agendamento (em breve)">
                   <Clock size={14} />
                 </IconAction>
-                <IconAction label="Opções">
+                <IconAction label="Opções (em breve)">
                   <Wine size={14} />
                 </IconAction>
-                <IconAction label="Excluir">
+                <IconAction
+                  label={
+                    canManage ? 'Excluir produto' : 'Você não tem permissão para excluir'
+                  }
+                  disabled={!canManage}
+                  onClick={onDelete}
+                >
                   <Trash2 size={14} />
                 </IconAction>
               </div>

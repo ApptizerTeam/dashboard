@@ -101,6 +101,8 @@ export interface MenuOverview {
 }
 
 export const CATEGORY_DESCRIPTION_MAX = 150
+export const PRODUCT_DESCRIPTION_MAX = 300
+export const PRODUCT_NAME_MAX = 120
 
 export async function getMenuOverview(): Promise<MenuOverview> {
   const { data } = await api.get<MenuOverview>('/restaurants/me/menu')
@@ -114,9 +116,29 @@ export async function reorderMenuResource(
   await api.put(`/restaurants/me/menu/${resource}/reorder`, { ids })
 }
 
+export async function createMenuProduct(payload: {
+  category_id?: string | null
+  name: string
+  description?: string | null
+  price_cents: number
+  is_visible?: boolean
+  is_available?: boolean
+  is_recommended?: boolean
+}): Promise<MenuProduct> {
+  const { data } = await api.post<{ product: MenuProduct }>(
+    '/restaurants/me/menu/products',
+    payload
+  )
+  return data.product
+}
+
 export async function updateMenuProduct(
   productId: string,
   payload: {
+    category_id?: string | null
+    name?: string
+    description?: string | null
+    price_cents?: number
     is_recommended?: boolean
     is_visible?: boolean
     is_available?: boolean
@@ -127,6 +149,29 @@ export async function updateMenuProduct(
     payload
   )
   return data.product
+}
+
+export async function uploadMenuProductImage(
+  productId: string,
+  image: Blob
+): Promise<MenuProduct> {
+  const { data } = await api.post<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}/image`,
+    image,
+    { headers: { 'Content-Type': image.type } }
+  )
+  return data.product
+}
+
+export async function removeMenuProductImage(productId: string): Promise<MenuProduct> {
+  const { data } = await api.delete<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}/image`
+  )
+  return data.product
+}
+
+export async function deleteMenuProduct(productId: string): Promise<void> {
+  await api.delete(`/restaurants/me/menu/products/${productId}`)
 }
 
 export async function updateMenuLanguage(
