@@ -5,6 +5,7 @@ import {
   EyeOff,
   GripVertical,
   ImageIcon,
+  MoreVertical,
   Pencil,
   Plus,
   Trash2,
@@ -63,6 +64,7 @@ interface DraftPhoto {
 
 interface AttachedOption {
   key: string
+  /** Vazio enquanto o select ainda está em "Selecione". */
   option_group_id: string
   name: string
   is_visible: boolean
@@ -219,7 +221,10 @@ export function ProdutoModal({
   const availableOptions = useMemo(
     () =>
       groups.filter(
-        (group) => !attached.some((item) => item.option_group_id === group.id)
+        (group) =>
+          !attached.some(
+            (item) => item.option_group_id && item.option_group_id === group.id
+          )
       ),
     [groups, attached]
   )
@@ -283,6 +288,46 @@ export function ProdutoModal({
       },
     ])
     setLinkOptionId('')
+  }
+
+  /** Abre uma linha aninhada com select "Selecione", como no layout de referência. */
+  function addOptionalSlot() {
+    setAttached((prev) => [
+      ...prev,
+      {
+        key: crypto.randomUUID(),
+        option_group_id: '',
+        name: '',
+        is_visible: true,
+      },
+    ])
+  }
+
+  function chooseOptionalSlot(key: string, groupId: string) {
+    if (!groupId) {
+      setAttached((prev) =>
+        prev.map((item) =>
+          item.key === key ? { ...item, option_group_id: '', name: '' } : item
+        )
+      )
+      return
+    }
+
+    if (attached.some((item) => item.key !== key && item.option_group_id === groupId)) {
+      toast.error('Esse modelo de opção já está vinculado.')
+      return
+    }
+
+    const group = groups.find((item) => item.id === groupId)
+    if (!group) return
+
+    setAttached((prev) =>
+      prev.map((item) =>
+        item.key === key
+          ? { ...item, option_group_id: group.id, name: group.name }
+          : item
+      )
+    )
   }
 
   async function addOptionModel() {
@@ -374,10 +419,12 @@ export function ProdutoModal({
       serves: serves ? Number(serves) : null,
       spicy_level: spicy,
       skus: parsedSkus,
-      option_groups: attached.map((group) => ({
-        option_group_id: group.option_group_id,
-        is_visible: group.is_visible,
-      })),
+      option_groups: attached
+        .filter((group) => group.option_group_id)
+        .map((group) => ({
+          option_group_id: group.option_group_id,
+          is_visible: group.is_visible,
+        })),
     }
 
     try {
@@ -703,9 +750,6 @@ export function ProdutoModal({
                             placeholder="Descrição do item"
                             className="h-8 border-zinc-300"
                           />
-                          {sku.is_optional && (
-                            <p className="text-[11px] text-zinc-400">Item opcional</p>
-                          )}
                         </div>
                         <div className="flex shrink-0 items-center gap-0.5">
                           <button
@@ -736,11 +780,85 @@ export function ProdutoModal({
 
                 <button
                   type="button"
-                  onClick={() => setSkus((prev) => [...prev, emptySku(true)])}
+                  onClick={addOptionalSlot}
                   className="cursor-pointer text-sm text-blue-600 hover:text-blue-700"
                 >
                   + Vincular opcional
                 </button>
+
+                {attached.map((item) => {
+                  const optionsForSlot = groups.filter(
+                    (group) =>
+                      group.id === item.option_group_id ||
+                      !attached.some(
+                        (other) =>
+                          other.key !== item.key && other.option_group_id === group.id
+                      )
+                  )
+
+                  return (
+                    <div key={item.key} className="flex items-center gap-2 pl-2">
+                      <span
+                        aria-hidden
+                        className="w-4 shrink-0 text-lg leading-none text-zinc-300"
+                      >
+                        └
+                      </span>
+                      <select
+                        value={item.option_group_id}
+                        onChange={(event) =>
+                          chooseOptionalSlot(item.key, event.target.value)
+                        }
+                        className="h-8 min-w-0 flex-1 cursor-pointer rounded-md border border-zinc-300 bg-white px-2 text-sm text-zinc-700"
+                      >
+                        <option value="">Selecione</option>
+                        {optionsForSlot.map((group) => (
+                          <option key={group.id} value={group.id}>
+                            {group.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        aria-label={item.is_visible ? 'Esconder opção' : 'Exibir opção'}
+                        onClick={() =>
+                          setAttached((prev) =>
+                            prev.map((group) =>
+                              group.key === item.key
+                                ? { ...group, is_visible: !group.is_visible }
+                                : group
+                            )
+                          )
+                        }
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100"
+                      >
+                        {item.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Remover vínculo"
+                        onClick={() =>
+                          setAttached((prev) =>
+                            prev.filter((group) => group.key !== item.key)
+                          )
+                        }
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Mais opções"
+                        onClick={() => {
+                          if (item.option_group_id) void renameOption(item)
+                        }}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                      >
+                        <MoreVertical size={14} />
+                      </button>
+                    </div>
+                  )
+                })}
 
                 <button
                   type="button"
@@ -790,12 +908,14 @@ export function ProdutoModal({
                 </select>
 
                 <div className="overflow-hidden rounded-md border border-zinc-200 bg-white">
-                  {attached.map((item, index) => (
+                  {attached
+                    .filter((item) => item.option_group_id)
+                    .map((item, index, list) => (
                     <div
                       key={item.key}
                       className={cn(
                         'flex items-center gap-2 px-3 py-2',
-                        index < attached.length - 1 && 'border-b border-zinc-100'
+                        index < list.length - 1 && 'border-b border-zinc-100'
                       )}
                     >
                       <GripVertical size={16} className="text-zinc-300" />
@@ -829,14 +949,18 @@ export function ProdutoModal({
                       <button
                         type="button"
                         aria-label="Desvincular opção"
-                        onClick={() => void removeAttached(item)}
+                        onClick={() =>
+                          setAttached((prev) =>
+                            prev.filter((group) => group.key !== item.key)
+                          )
+                        }
                         className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
                       >
                         <Trash2 size={14} />
                       </button>
                     </div>
                   ))}
-                  {attached.length === 0 && (
+                  {attached.every((item) => !item.option_group_id) && (
                     <p className="px-3 py-6 text-center text-sm text-zinc-400">
                       Nenhuma opção vinculada.
                     </p>
