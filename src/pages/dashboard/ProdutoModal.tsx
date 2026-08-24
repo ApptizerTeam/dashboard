@@ -778,6 +778,7 @@ export function ProdutoModal({
                   ))}
                 </div>
 
+                <div className="flex flex-col items-start gap-3">
                 <button
                   type="button"
                   onClick={addOptionalSlot}
@@ -797,7 +798,7 @@ export function ProdutoModal({
                   )
 
                   return (
-                    <div key={item.key} className="flex items-center gap-2 pl-2">
+                    <div key={item.key} className="flex w-full items-center gap-2 pl-2">
                       <span
                         aria-hidden
                         className="w-4 shrink-0 text-lg leading-none text-zinc-300"
@@ -868,6 +869,7 @@ export function ProdutoModal({
                   <Plus size={14} />
                   Adicionar Item
                 </button>
+                </div>
               </section>
 
               <section className="space-y-3">
