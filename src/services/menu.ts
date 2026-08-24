@@ -63,9 +63,32 @@ export interface MenuProductSku {
   sort_order: number
 }
 
+export type MenuOptionPriceForm = 'individual' | 'shared'
+
+export interface MenuOptionItem {
+  id: string
+  name: string
+  description: string | null
+  erp_code: string | null
+  price_cents: number
+  image_url: string | null
+  is_visible: boolean
+  sort_order: number
+  linked_option_group_ids: string[]
+}
+
 export interface MenuOptionGroup {
   id: string
   name: string
+  price_form?: MenuOptionPriceForm
+  min_choices?: number
+  max_choices?: number
+  has_quantity?: boolean
+  is_required?: boolean
+  optional_as_product?: boolean
+  show_detailed?: boolean
+  selected_by_default?: boolean
+  items?: MenuOptionItem[]
 }
 
 export interface MenuProductOptionGroup {
@@ -254,23 +277,65 @@ export async function deleteMenuProduct(productId: string): Promise<void> {
   await api.delete(`/restaurants/me/menu/products/${productId}`)
 }
 
-export async function createOptionGroup(name: string): Promise<MenuOptionGroup> {
+export type OptionGroupPayload = {
+  name: string
+  price_form?: MenuOptionPriceForm
+  min_choices?: number
+  max_choices?: number
+  has_quantity?: boolean
+  is_required?: boolean
+  optional_as_product?: boolean
+  show_detailed?: boolean
+  selected_by_default?: boolean
+  items?: Array<{
+    name: string
+    description?: string | null
+    erp_code?: string | null
+    price_cents: number
+    is_visible?: boolean
+    linked_option_group_ids?: string[]
+  }>
+}
+
+export async function getOptionGroup(groupId: string): Promise<MenuOptionGroup> {
+  const { data } = await api.get<{ option_group: MenuOptionGroup }>(
+    `/restaurants/me/menu/option-groups/${groupId}`
+  )
+  return data.option_group
+}
+
+export async function createOptionGroup(
+  payload: OptionGroupPayload
+): Promise<MenuOptionGroup> {
   const { data } = await api.post<{ option_group: MenuOptionGroup }>(
     '/restaurants/me/menu/option-groups',
-    { name }
+    payload
   )
   return data.option_group
 }
 
 export async function updateOptionGroup(
   groupId: string,
-  name: string
+  payload: Partial<OptionGroupPayload>
 ): Promise<MenuOptionGroup> {
   const { data } = await api.patch<{ option_group: MenuOptionGroup }>(
     `/restaurants/me/menu/option-groups/${groupId}`,
-    { name }
+    payload
   )
   return data.option_group
+}
+
+export async function uploadOptionItemImage(
+  groupId: string,
+  itemId: string,
+  image: Blob
+): Promise<MenuOptionItem> {
+  const { data } = await api.post<{ item: MenuOptionItem }>(
+    `/restaurants/me/menu/option-groups/${groupId}/items/${itemId}/image`,
+    image,
+    { headers: { 'Content-Type': image.type } }
+  )
+  return data.item
 }
 
 export async function deleteOptionGroup(groupId: string): Promise<void> {

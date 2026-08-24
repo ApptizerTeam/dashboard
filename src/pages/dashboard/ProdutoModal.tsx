@@ -22,11 +22,9 @@ import {
   PRODUCT_DESCRIPTION_MAX,
   PRODUCT_NAME_MAX,
   createMenuProduct,
-  createOptionGroup,
   getMenuProduct,
   removeMenuProductImage,
   updateMenuProduct,
-  updateOptionGroup,
   uploadMenuProductImage,
   type MenuCategory,
   type MenuOptionGroup,
@@ -35,6 +33,7 @@ import {
   type MenuSpicyLevel,
   type RestaurantPrinter,
 } from '@/services/menu'
+import { ModeloOpcoesModal } from '@/pages/dashboard/ModeloOpcoesModal'
 
 const SERVES_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10]
 
@@ -122,8 +121,7 @@ export function ProdutoModal({
   const [groups, setGroups] = useState(optionGroups)
   const [linkProductId, setLinkProductId] = useState('')
   const [linkOptionId, setLinkOptionId] = useState('')
-  const [newGroupName, setNewGroupName] = useState('')
-  const [creatingGroup, setCreatingGroup] = useState(false)
+  const [optionEditorId, setOptionEditorId] = useState<string | null | false>(false)
   const [saving, setSaving] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -330,51 +328,31 @@ export function ProdutoModal({
     )
   }
 
-  async function addOptionModel() {
-    const trimmed = newGroupName.trim()
-    if (!trimmed) {
-      toast.error('Informe o nome do modelo de opção.')
-      return
-    }
-    setCreatingGroup(true)
-    try {
-      const created = await createOptionGroup(trimmed)
-      setGroups((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)))
-      setAttached((prev) => [
+  function handleOptionModelSaved(saved: MenuOptionGroup) {
+    setGroups((prev) => {
+      const exists = prev.some((group) => group.id === saved.id)
+      const next = exists
+        ? prev.map((group) => (group.id === saved.id ? { ...group, ...saved } : group))
+        : [...prev, saved]
+      return next.sort((a, b) => a.name.localeCompare(b.name))
+    })
+    setAttached((prev) => {
+      if (prev.some((item) => item.option_group_id === saved.id)) {
+        return prev.map((item) =>
+          item.option_group_id === saved.id ? { ...item, name: saved.name } : item
+        )
+      }
+      return [
         ...prev,
         {
           key: crypto.randomUUID(),
-          option_group_id: created.id,
-          name: created.name,
+          option_group_id: saved.id,
+          name: saved.name,
           is_visible: true,
         },
-      ])
-      setNewGroupName('')
-    } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Não foi possível criar o modelo.'))
-    } finally {
-      setCreatingGroup(false)
-    }
-  }
-
-  async function renameOption(item: AttachedOption) {
-    const next = window.prompt('Nome do modelo de opção', item.name)
-    if (next == null) return
-    const trimmed = next.trim()
-    if (!trimmed) return
-    try {
-      const saved = await updateOptionGroup(item.option_group_id, trimmed)
-      setGroups((prev) =>
-        prev.map((group) => (group.id === saved.id ? saved : group))
-      )
-      setAttached((prev) =>
-        prev.map((group) =>
-          group.option_group_id === saved.id ? { ...group, name: saved.name } : group
-        )
-      )
-    } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar o modelo.'))
-    }
+      ]
+    })
+    setOptionEditorId(false)
   }
 
   async function removeAttached(item: AttachedOption) {
@@ -447,7 +425,7 @@ export function ProdutoModal({
     }
   }
 
-  return createPortal(
+  const produtoPortal = createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3">
       <button
         type="button"
@@ -851,7 +829,7 @@ export function ProdutoModal({
                         type="button"
                         aria-label="Mais opções"
                         onClick={() => {
-                          if (item.option_group_id) void renameOption(item)
+                          if (item.option_group_id) setOptionEditorId(item.option_group_id)
                         }}
                         className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
                       >
@@ -875,22 +853,13 @@ export function ProdutoModal({
               <section className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-zinc-800">Opções</h3>
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      value={newGroupName}
-                      onChange={(event) => setNewGroupName(event.target.value)}
-                      placeholder="Nome do modelo"
-                      className="h-8 w-40 border-zinc-300 bg-white"
-                    />
-                    <button
-                      type="button"
-                      disabled={creatingGroup}
-                      onClick={() => void addOptionModel()}
-                      className="cursor-pointer text-sm whitespace-nowrap text-blue-600 hover:text-blue-700 disabled:opacity-50"
-                    >
-                      + Modelo de Opções
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOptionEditorId(null)}
+                    className="cursor-pointer text-sm whitespace-nowrap text-blue-600 hover:text-blue-700"
+                  >
+                    + Modelo de Opções
+                  </button>
                 </div>
 
                 <select
@@ -943,7 +912,7 @@ export function ProdutoModal({
                       <button
                         type="button"
                         aria-label="Editar opção"
-                        onClick={() => void renameOption(item)}
+                        onClick={() => setOptionEditorId(item.option_group_id)}
                         className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
                       >
                         <Pencil size={14} />
@@ -994,6 +963,20 @@ export function ProdutoModal({
       </div>
     </div>,
     document.body
+  )
+
+  return (
+    <>
+      {produtoPortal}
+      {optionEditorId !== false && (
+        <ModeloOpcoesModal
+          groupId={optionEditorId}
+          catalog={groups}
+          onClose={() => setOptionEditorId(false)}
+          onSaved={handleOptionModelSaved}
+        />
+      )}
+    </>
   )
 }
 
