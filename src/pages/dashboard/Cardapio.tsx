@@ -38,25 +38,21 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
+import { ProdutoModal } from '@/pages/dashboard/ProdutoModal'
 import {
   CATEGORY_DESCRIPTION_MAX,
-  PRODUCT_DESCRIPTION_MAX,
-  PRODUCT_NAME_MAX,
   createMenuCategory,
-  createMenuProduct,
   deleteMenuCategory,
   deleteMenuProduct,
   getCategorySchedules,
   getMenuOverview,
   removeMenuCategoryImage,
-  removeMenuProductImage,
   reorderMenuResource,
   replaceCategorySchedules,
   updateMenuCategory,
   updateMenuLanguage,
   updateMenuProduct,
   uploadMenuCategoryImage,
-  uploadMenuProductImage,
   type Menu,
   type MenuCategory,
   type MenuHighlight,
@@ -2054,13 +2050,16 @@ function ProdutosDoCardapio() {
 
       {(editing || creating) && (
         <ProdutoModal
-          product={editing}
+          productId={editing?.id ?? null}
           defaultCategoryId={
             selectedCategoryId && selectedCategoryId !== UNCATEGORIZED
               ? selectedCategoryId
               : null
           }
           categories={allCategories}
+          printers={data?.printers ?? []}
+          catalog={products}
+          optionGroups={data?.option_groups ?? []}
           onClose={() => {
             setEditing(null)
             setCreating(false)
@@ -2104,277 +2103,6 @@ function ProdutosDoCardapio() {
         />
       )}
     </div>
-  )
-}
-
-/** Criar e editar compartilham o mesmo formulário; `product` nulo significa criação. */
-function ProdutoModal({
-  product,
-  defaultCategoryId,
-  categories,
-  onClose,
-  onSaved,
-}: {
-  product: MenuProduct | null
-  defaultCategoryId: string | null
-  categories: MenuCategory[]
-  onClose: () => void
-  onSaved: (product: MenuProduct) => void
-}) {
-  const [name, setName] = useState(product?.name ?? '')
-  const [categoryId, setCategoryId] = useState<string>(
-    product?.category_id ?? defaultCategoryId ?? ''
-  )
-  const [description, setDescription] = useState(product?.description ?? '')
-  const [priceBrl, setPriceBrl] = useState(
-    product ? (product.price_cents / 100).toFixed(2) : ''
-  )
-  const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null)
-  const [photoRemoved, setPhotoRemoved] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
-
-  const preview = photo?.preview ?? (photoRemoved ? null : (product?.image_url ?? null))
-
-  const priceCents = useMemo(() => {
-    const n = parseFloat(priceBrl.replace(',', '.'))
-    return isNaN(n) ? null : Math.round(n * 100)
-  }, [priceBrl])
-
-  const canSubmit =
-    name.trim().length > 0 && priceCents !== null && priceCents >= 0 && !saving
-
-  useEffect(() => {
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [onClose])
-
-  useEffect(
-    () => () => {
-      if (photo) URL.revokeObjectURL(photo.preview)
-    },
-    [photo]
-  )
-
-  async function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    try {
-      const blob = await prepareImageUpload(file)
-      setPhoto({ blob, preview: URL.createObjectURL(blob) })
-      setPhotoRemoved(false)
-    } catch (error) {
-      toast.error(
-        error instanceof ImageError ? error.message : 'Não foi possível processar a imagem.'
-      )
-    }
-  }
-
-  function clearPhoto() {
-    setPhoto(null)
-    setPhotoRemoved(true)
-  }
-
-  async function save() {
-    if (priceCents === null) return
-    setSaving(true)
-    const fields = {
-      name: name.trim(),
-      category_id: categoryId || null,
-      description: description.trim() || null,
-      price_cents: priceCents,
-    }
-
-    try {
-      let saved = product
-        ? await updateMenuProduct(product.id, fields)
-        : await createMenuProduct(fields)
-
-      if (photo) {
-        saved = await uploadMenuProductImage(saved.id, photo.blob)
-      } else if (photoRemoved && product?.image_url) {
-        saved = await removeMenuProductImage(saved.id)
-      }
-
-      toast.success(product ? 'Produto atualizado.' : 'Produto criado.')
-      onSaved(saved)
-    } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Não foi possível salvar o produto.'))
-      setSaving(false)
-    }
-  }
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button
-        type="button"
-        aria-label="Fechar"
-        className="absolute inset-0 cursor-default bg-black/40"
-        onClick={onClose}
-      />
-      <div
-        role="dialog"
-        aria-labelledby="product-modal-title"
-        className="relative z-10 flex max-h-[90vh] w-full max-w-[720px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
-      >
-        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
-          <h2 id="product-modal-title" className="text-lg font-semibold text-zinc-800">
-            {product ? 'Editar Produto' : 'Adicionar Novo Produto'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="space-y-5 overflow-y-auto px-6 py-5">
-          <Field
-            label="Foto"
-            hint="Aparece na listagem do cardápio. Use uma imagem quadrada; ela é reduzida automaticamente antes do envio."
-          >
-            <input
-              ref={fileInput}
-              type="file"
-              accept={ACCEPTED_IMAGE_TYPES}
-              onChange={(event) => void pickPhoto(event)}
-              className="hidden"
-            />
-            {preview ? (
-              <div className="w-[100px]">
-                <div className="relative h-[100px] w-[100px]">
-                  <img
-                    src={preview}
-                    alt="Foto do produto"
-                    className="h-full w-full rounded-md border border-zinc-200 object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={clearPhoto}
-                    aria-label="Remover foto"
-                    className="absolute -top-2 -right-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-zinc-800 text-white transition-colors hover:bg-zinc-900"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => fileInput.current?.click()}
-                  className="mt-1.5 w-full cursor-pointer text-xs text-blue-600 transition-colors hover:text-blue-700"
-                >
-                  Trocar foto
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => fileInput.current?.click()}
-                className="flex h-[100px] w-[100px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-zinc-300 bg-zinc-50 text-zinc-500 transition-colors hover:bg-zinc-100"
-              >
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-zinc-400">
-                  <Plus size={14} />
-                </span>
-                <span className="text-[11px] font-medium leading-tight uppercase">
-                  Adicionar
-                  <br />
-                  foto
-                </span>
-              </button>
-            )}
-          </Field>
-
-          <Field label="Nome" htmlFor="product-name">
-            <Input
-              id="product-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={PRODUCT_NAME_MAX}
-              placeholder="Nome do produto"
-              autoFocus={!product}
-              className="h-10 border-zinc-300"
-            />
-          </Field>
-
-          <Field label="Categoria" htmlFor="product-category">
-            <select
-              id="product-category"
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-              className="h-10 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-800"
-            >
-              <option value="">Sem categoria</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label="Preço" htmlFor="product-price">
-            <div className="flex h-10 items-center overflow-hidden rounded-md border border-zinc-300">
-              <span className="flex h-full items-center bg-zinc-100 px-3 text-sm text-zinc-500">
-                R$
-              </span>
-              <Input
-                id="product-price"
-                type="text"
-                inputMode="decimal"
-                value={priceBrl}
-                onChange={(event) => setPriceBrl(event.target.value)}
-                placeholder="0,00"
-                className="h-full rounded-none border-0 border-l border-zinc-300 shadow-none"
-              />
-            </div>
-            {priceCents === null && priceBrl.length > 0 && (
-              <p className="mt-1 text-xs text-red-500">Valor inválido.</p>
-            )}
-          </Field>
-
-          <Field label="Descrição" htmlFor="product-description">
-            <textarea
-              id="product-description"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              maxLength={PRODUCT_DESCRIPTION_MAX}
-              rows={3}
-              placeholder="Descrição do produto"
-              className="w-full resize-y rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-800 placeholder:text-zinc-400"
-            />
-            <p className="mt-1 text-right text-xs text-zinc-400">
-              {description.length}/{PRODUCT_DESCRIPTION_MAX}
-            </p>
-          </Field>
-        </div>
-
-        <div className="flex justify-end gap-2 border-t border-zinc-200 bg-zinc-50 px-6 py-4">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
-          >
-            FECHAR
-          </Button>
-          <Button
-            type="button"
-            disabled={!canSubmit}
-            onClick={() => void save()}
-            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {saving ? 'Salvando...' : 'SALVAR'}
-          </Button>
-        </div>
-      </div>
-    </div>,
-    document.body
   )
 }
 

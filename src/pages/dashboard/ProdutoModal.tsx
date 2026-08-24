@@ -1,0 +1,956 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  Eye,
+  EyeOff,
+  GripVertical,
+  ImageIcon,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { toast } from '@/lib/toast'
+import { getApiErrorMessage } from '@/lib/api-error'
+import { ACCEPTED_IMAGE_TYPES, ImageError, prepareImageUpload } from '@/lib/image'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Tooltip } from '@/components/ui/tooltip'
+import {
+  PRODUCT_DESCRIPTION_MAX,
+  PRODUCT_NAME_MAX,
+  createMenuProduct,
+  createOptionGroup,
+  getMenuProduct,
+  removeMenuProductImage,
+  updateMenuProduct,
+  updateOptionGroup,
+  uploadMenuProductImage,
+  type MenuCategory,
+  type MenuOptionGroup,
+  type MenuProduct,
+  type MenuProductImage,
+  type MenuSpicyLevel,
+  type RestaurantPrinter,
+} from '@/services/menu'
+
+const SERVES_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10]
+
+const SPICY_OPTIONS: Array<{ value: MenuSpicyLevel; label: string }> = [
+  { value: 'off', label: 'Desativado' },
+  { value: 'mild', label: 'Pouco picante' },
+  { value: 'medium', label: 'Picante' },
+  { value: 'hot', label: 'Muito picante' },
+]
+
+interface DraftSku {
+  key: string
+  name: string
+  description: string
+  weight: string
+  price: string
+  is_visible: boolean
+  is_optional: boolean
+}
+
+interface DraftPhoto {
+  key: string
+  preview: string
+  blob?: Blob
+  existing?: MenuProductImage
+}
+
+interface AttachedOption {
+  key: string
+  option_group_id: string
+  name: string
+  is_visible: boolean
+}
+
+function parseCents(value: string): number | null {
+  const normalized = value.trim().replace(/\s/g, '').replace(',', '.')
+  if (normalized === '') return 0
+  const n = Number(normalized)
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null
+}
+
+function parseGrams(value: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const n = Number(trimmed.replace(',', '.'))
+  return Number.isInteger(n) && n >= 0 ? n : null
+}
+
+export function ProdutoModal({
+  productId,
+  defaultCategoryId,
+  categories,
+  printers,
+  catalog,
+  optionGroups,
+  onClose,
+  onSaved,
+}: {
+  productId: string | null
+  defaultCategoryId: string | null
+  categories: MenuCategory[]
+  printers: RestaurantPrinter[]
+  catalog: MenuProduct[]
+  optionGroups: MenuOptionGroup[]
+  onClose: () => void
+  onSaved: (product: MenuProduct) => void
+}) {
+  const [loading, setLoading] = useState(Boolean(productId))
+  const [name, setName] = useState('')
+  const [categoryId, setCategoryId] = useState(defaultCategoryId ?? '')
+  const [description, setDescription] = useState('')
+  const [minQty, setMinQty] = useState('1')
+  const [maxQty, setMaxQty] = useState('')
+  const [printerId, setPrinterId] = useState('')
+  const [blockCart, setBlockCart] = useState(false)
+  const [separatePrint, setSeparatePrint] = useState(false)
+  const [is18Plus, setIs18Plus] = useState(false)
+  const [glutenFree, setGlutenFree] = useState(false)
+  const [lactoseFree, setLactoseFree] = useState(false)
+  const [vegetarian, setVegetarian] = useState(false)
+  const [vegan, setVegan] = useState(false)
+  const [isNew, setIsNew] = useState(false)
+  const [isCombo, setIsCombo] = useState(false)
+  const [isPizza, setIsPizza] = useState(false)
+  const [serves, setServes] = useState('')
+  const [spicy, setSpicy] = useState<MenuSpicyLevel>('off')
+  const [photos, setPhotos] = useState<DraftPhoto[]>([])
+  const [removedImageIds, setRemovedImageIds] = useState<string[]>([])
+  const [skus, setSkus] = useState<DraftSku[]>([emptySku(false)])
+  const [attached, setAttached] = useState<AttachedOption[]>([])
+  const [groups, setGroups] = useState(optionGroups)
+  const [linkProductId, setLinkProductId] = useState('')
+  const [linkOptionId, setLinkOptionId] = useState('')
+  const [newGroupName, setNewGroupName] = useState('')
+  const [creatingGroup, setCreatingGroup] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  useEffect(
+    () => () => {
+      photos.forEach((photo) => {
+        if (photo.blob) URL.revokeObjectURL(photo.preview)
+      })
+    },
+    [photos]
+  )
+
+  useEffect(() => {
+    if (!productId) {
+      setLoading(false)
+      return
+    }
+
+    let active = true
+    getMenuProduct(productId)
+      .then((product) => {
+        if (!active) return
+        hydrate(product)
+      })
+      .catch((error) => {
+        toast.error(getApiErrorMessage(error, 'Não foi possível carregar o produto.'))
+        onClose()
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [productId, onClose])
+
+  function hydrate(product: MenuProduct) {
+    setName(product.name)
+    setCategoryId(product.category_id ?? '')
+    setDescription(product.description ?? '')
+    setMinQty(String(product.min_qty ?? 1))
+    setMaxQty(product.max_qty != null ? String(product.max_qty) : '')
+    setPrinterId(product.printer_id ?? '')
+    setBlockCart(product.block_add_to_cart)
+    setSeparatePrint(product.separate_print)
+    setIs18Plus(product.is_18_plus)
+    setGlutenFree(product.is_gluten_free)
+    setLactoseFree(product.is_lactose_free)
+    setVegetarian(product.is_vegetarian)
+    setVegan(product.is_vegan)
+    setIsNew(product.is_new)
+    setIsCombo(product.is_combo)
+    setIsPizza(product.is_pizza)
+    setServes(product.serves != null ? String(product.serves) : '')
+    setSpicy(product.spicy_level ?? 'off')
+    setPhotos(
+      (product.images ?? []).map((image) => ({
+        key: image.id,
+        preview: image.image_url,
+        existing: image,
+      }))
+    )
+    setSkus(
+      (product.skus ?? []).length > 0
+        ? product.skus!.map((sku) => ({
+            key: sku.id,
+            name: sku.name,
+            description: sku.description ?? '',
+            weight: sku.weight_grams != null ? String(sku.weight_grams) : '',
+            price: (sku.price_cents / 100).toFixed(2).replace('.', ','),
+            is_visible: sku.is_visible,
+            is_optional: sku.is_optional,
+          }))
+        : [emptySku(false, product.name, product.price_cents)]
+    )
+    setAttached(
+      (product.option_groups ?? []).map((group) => ({
+        key: group.id,
+        option_group_id: group.option_group_id,
+        name: group.name,
+        is_visible: group.is_visible,
+      }))
+    )
+  }
+
+  const availableOptions = useMemo(
+    () =>
+      groups.filter(
+        (group) => !attached.some((item) => item.option_group_id === group.id)
+      ),
+    [groups, attached]
+  )
+
+  const canSubmit =
+    name.trim().length > 0 &&
+    skus.some((sku) => sku.name.trim().length > 0) &&
+    skus.every((sku) => parseCents(sku.price) !== null) &&
+    !saving &&
+    !loading
+
+  async function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const blob = await prepareImageUpload(file)
+      setPhotos((prev) => [
+        ...prev,
+        { key: crypto.randomUUID(), blob, preview: URL.createObjectURL(blob) },
+      ])
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError ? error.message : 'Não foi possível processar a imagem.'
+      )
+    }
+  }
+
+  function removePhoto(photo: DraftPhoto) {
+    setPhotos((prev) => prev.filter((item) => item.key !== photo.key))
+    if (photo.existing) {
+      setRemovedImageIds((prev) => [...prev, photo.existing!.id])
+    }
+    if (photo.blob) URL.revokeObjectURL(photo.preview)
+  }
+
+  function updateSku(key: string, patch: Partial<DraftSku>) {
+    setSkus((prev) => prev.map((sku) => (sku.key === key ? { ...sku, ...patch } : sku)))
+  }
+
+  function linkCatalogProduct(sourceId: string) {
+    const source = catalog.find((item) => item.id === sourceId)
+    if (!source) return
+    setSkus((prev) => [
+      ...prev,
+      emptySku(false, source.name, source.price_cents, source.description ?? ''),
+    ])
+    setLinkProductId('')
+  }
+
+  function attachOption(groupId: string) {
+    const group = groups.find((item) => item.id === groupId)
+    if (!group) return
+    setAttached((prev) => [
+      ...prev,
+      {
+        key: crypto.randomUUID(),
+        option_group_id: group.id,
+        name: group.name,
+        is_visible: true,
+      },
+    ])
+    setLinkOptionId('')
+  }
+
+  async function addOptionModel() {
+    const trimmed = newGroupName.trim()
+    if (!trimmed) {
+      toast.error('Informe o nome do modelo de opção.')
+      return
+    }
+    setCreatingGroup(true)
+    try {
+      const created = await createOptionGroup(trimmed)
+      setGroups((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)))
+      setAttached((prev) => [
+        ...prev,
+        {
+          key: crypto.randomUUID(),
+          option_group_id: created.id,
+          name: created.name,
+          is_visible: true,
+        },
+      ])
+      setNewGroupName('')
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível criar o modelo.'))
+    } finally {
+      setCreatingGroup(false)
+    }
+  }
+
+  async function renameOption(item: AttachedOption) {
+    const next = window.prompt('Nome do modelo de opção', item.name)
+    if (next == null) return
+    const trimmed = next.trim()
+    if (!trimmed) return
+    try {
+      const saved = await updateOptionGroup(item.option_group_id, trimmed)
+      setGroups((prev) =>
+        prev.map((group) => (group.id === saved.id ? saved : group))
+      )
+      setAttached((prev) =>
+        prev.map((group) =>
+          group.option_group_id === saved.id ? { ...group, name: saved.name } : group
+        )
+      )
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar o modelo.'))
+    }
+  }
+
+  async function removeAttached(item: AttachedOption) {
+    setAttached((prev) => prev.filter((group) => group.key !== item.key))
+  }
+
+  async function save() {
+    const parsedSkus = skus
+      .filter((sku) => sku.name.trim().length > 0)
+      .map((sku) => ({
+        name: sku.name.trim(),
+        description: sku.description.trim() || null,
+        weight_grams: parseGrams(sku.weight),
+        price_cents: parseCents(sku.price) ?? 0,
+        is_visible: sku.is_visible,
+        is_optional: sku.is_optional,
+      }))
+
+    if (parsedSkus.length === 0) {
+      toast.error('Adicione ao menos um item em Produtos.')
+      return
+    }
+
+    setSaving(true)
+    const payload = {
+      name: name.trim(),
+      category_id: categoryId || null,
+      description: description.trim() || null,
+      min_qty: Number(minQty) || 1,
+      max_qty: maxQty.trim() ? Number(maxQty) : null,
+      printer_id: printerId || null,
+      block_add_to_cart: blockCart,
+      separate_print: separatePrint,
+      is_18_plus: is18Plus,
+      is_gluten_free: glutenFree,
+      is_lactose_free: lactoseFree,
+      is_vegetarian: vegetarian,
+      is_vegan: vegan,
+      is_new: isNew,
+      is_combo: isCombo,
+      is_pizza: isPizza,
+      serves: serves ? Number(serves) : null,
+      spicy_level: spicy,
+      skus: parsedSkus,
+      option_groups: attached.map((group) => ({
+        option_group_id: group.option_group_id,
+        is_visible: group.is_visible,
+      })),
+    }
+
+    try {
+      let saved = productId
+        ? await updateMenuProduct(productId, payload)
+        : await createMenuProduct(payload)
+
+      for (const imageId of removedImageIds) {
+        saved = await removeMenuProductImage(saved.id, imageId)
+      }
+      for (const photo of photos) {
+        if (photo.blob) saved = await uploadMenuProductImage(saved.id, photo.blob)
+      }
+
+      toast.success(productId ? 'Produto atualizado.' : 'Produto criado.')
+      onSaved(saved)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível salvar o produto.'))
+      setSaving(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="product-modal-title"
+        className="relative z-10 flex max-h-[94vh] w-full max-w-[1180px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3">
+          <h2 id="product-modal-title" className="text-lg font-semibold text-zinc-800">
+            {productId ? 'Editar Item' : 'Adicionar Novo Item'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar"
+            className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {loading ? (
+          <p className="px-6 py-16 text-center text-sm text-zinc-500">Carregando item...</p>
+        ) : (
+          <div className="grid min-h-0 flex-1 gap-0 overflow-y-auto lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+            <div className="space-y-4 border-b border-zinc-200 px-5 py-4 lg:border-r lg:border-b-0">
+              <Field
+                label="Fotos"
+                hint="A primeira foto aparece na listagem. Use imagens quadradas; elas são reduzidas antes do envio."
+              >
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={ACCEPTED_IMAGE_TYPES}
+                  onChange={(event) => void pickPhoto(event)}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap gap-2">
+                  {photos.map((photo) => (
+                    <div key={photo.key} className="relative h-[72px] w-[72px]">
+                      <img
+                        src={photo.preview}
+                        alt=""
+                        className="h-full w-full rounded-md border border-zinc-200 object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removePhoto(photo)}
+                        aria-label="Remover foto"
+                        className="absolute -top-1.5 -right-1.5 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-zinc-800 text-white"
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    className="flex h-[72px] w-[88px] cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-zinc-300 bg-zinc-50 text-[10px] font-semibold tracking-wide text-zinc-500 uppercase hover:bg-zinc-100"
+                  >
+                    <Plus size={14} />
+                    Adicionar
+                    <br />
+                    foto
+                  </button>
+                </div>
+              </Field>
+
+              <Field label="Nome" htmlFor="product-name">
+                <Input
+                  id="product-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  maxLength={PRODUCT_NAME_MAX}
+                  autoFocus={!productId}
+                  className="h-9 border-zinc-300"
+                />
+              </Field>
+
+              <Field label="Descrição" htmlFor="product-description">
+                <textarea
+                  id="product-description"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  maxLength={PRODUCT_DESCRIPTION_MAX}
+                  rows={4}
+                  className="w-full resize-y rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-800"
+                />
+                <p className="mt-1 text-xs italic text-zinc-400">
+                  Produtos com uma boa descrição vendem 50% mais!
+                </p>
+              </Field>
+
+              <Field label="Categoria" htmlFor="product-category">
+                <select
+                  id="product-category"
+                  value={categoryId}
+                  onChange={(event) => setCategoryId(event.target.value)}
+                  className="h-9 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm uppercase"
+                >
+                  <option value="">Sem categoria</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Qtd. mínima" htmlFor="product-min-qty">
+                  <Input
+                    id="product-min-qty"
+                    inputMode="numeric"
+                    value={minQty}
+                    onChange={(event) => setMinQty(event.target.value)}
+                    className="h-9 border-zinc-300"
+                  />
+                </Field>
+                <Field label="Qtd. máxima" htmlFor="product-max-qty">
+                  <Input
+                    id="product-max-qty"
+                    inputMode="numeric"
+                    value={maxQty}
+                    onChange={(event) => setMaxQty(event.target.value)}
+                    className="h-9 border-zinc-300"
+                  />
+                </Field>
+              </div>
+
+              <Field
+                label="Impressora"
+                htmlFor="product-printer"
+                hint="As impressoras da loja são registradas pelo agente instalado no restaurante."
+              >
+                <select
+                  id="product-printer"
+                  value={printerId}
+                  onChange={(event) => setPrinterId(event.target.value)}
+                  className="h-9 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm"
+                >
+                  <option value="">
+                    {printers.length === 0 ? 'Nenhuma impressora cadastrada' : ''}
+                  </option>
+                  {printers.map((printer) => (
+                    <option key={printer.id} value={printer.id}>
+                      {printer.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <div className="space-y-2 pl-[0px] sm:pl-0">
+                <Flag
+                  checked={blockCart}
+                  onChange={setBlockCart}
+                  hint="Impede que o cliente coloque este item no carrinho do tablet."
+                >
+                  Bloquear adicionar ao carrinho
+                </Flag>
+                <Flag checked={separatePrint} onChange={setSeparatePrint}>
+                  Impressão separada
+                </Flag>
+                <Flag
+                  checked={is18Plus}
+                  onChange={setIs18Plus}
+                  hint="Exibe aviso de restrição etária no cardápio."
+                >
+                  Maiores de 18
+                </Flag>
+                <Flag checked={glutenFree} onChange={setGlutenFree}>
+                  Não contém glúten
+                </Flag>
+                <Flag checked={lactoseFree} onChange={setLactoseFree}>
+                  Não contém lactose
+                </Flag>
+                <Flag checked={vegetarian} onChange={setVegetarian}>
+                  Vegetariano
+                </Flag>
+                <Flag checked={vegan} onChange={setVegan}>
+                  Vegano
+                </Flag>
+                <Flag checked={isNew} onChange={setIsNew}>
+                  Novidade
+                </Flag>
+                <Flag
+                  checked={isCombo}
+                  onChange={setIsCombo}
+                  hint="Marca o item como combo no cardápio do tablet."
+                >
+                  Combo
+                </Flag>
+                <Flag checked={isPizza} onChange={setIsPizza}>
+                  Pizza
+                </Flag>
+              </div>
+
+              <Field label="Prato atende a" htmlFor="product-serves">
+                <select
+                  id="product-serves"
+                  value={serves}
+                  onChange={(event) => setServes(event.target.value)}
+                  className="h-9 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm"
+                >
+                  <option value="">Desativado</option>
+                  {SERVES_OPTIONS.map((count) => (
+                    <option key={count} value={count}>
+                      {count} {count === 1 ? 'Pessoa' : 'Pessoas'}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+
+              <Field label="Item Picante" htmlFor="product-spicy">
+                <select
+                  id="product-spicy"
+                  value={spicy}
+                  onChange={(event) => setSpicy(event.target.value as MenuSpicyLevel)}
+                  className="h-9 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm"
+                >
+                  {SPICY_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            <div className="space-y-5 bg-zinc-50/60 px-5 py-4">
+              <section className="space-y-3">
+                <h3 className="text-sm font-semibold text-zinc-800">Produtos</h3>
+                <select
+                  value={linkProductId}
+                  onChange={(event) => {
+                    const id = event.target.value
+                    if (id) linkCatalogProduct(id)
+                  }}
+                  className="h-9 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-500"
+                >
+                  <option value="">Clique para vincular um produto</option>
+                  {catalog
+                    .filter((item) => item.id !== productId)
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+
+                <div className="space-y-3">
+                  {skus.map((sku) => (
+                    <div
+                      key={sku.key}
+                      className="rounded-md border border-zinc-200 bg-white p-3"
+                    >
+                      <div className="flex items-start gap-2">
+                        <GripVertical size={16} className="mt-2 shrink-0 text-zinc-300" />
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-400">
+                          <ImageIcon size={16} />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="grid grid-cols-[1fr_70px_90px] gap-1.5">
+                            <Input
+                              value={sku.name}
+                              onChange={(event) =>
+                                updateSku(sku.key, { name: event.target.value })
+                              }
+                              placeholder="Nome"
+                              className="h-8 border-zinc-300"
+                            />
+                            <Input
+                              value={sku.weight}
+                              onChange={(event) =>
+                                updateSku(sku.key, { weight: event.target.value })
+                              }
+                              placeholder="g"
+                              className="h-8 border-zinc-300"
+                            />
+                            <Input
+                              value={sku.price}
+                              onChange={(event) =>
+                                updateSku(sku.key, { price: event.target.value })
+                              }
+                              placeholder="0,00"
+                              className="h-8 border-zinc-300"
+                            />
+                          </div>
+                          <Input
+                            value={sku.description}
+                            onChange={(event) =>
+                              updateSku(sku.key, { description: event.target.value })
+                            }
+                            placeholder="Descrição do item"
+                            className="h-8 border-zinc-300"
+                          />
+                          {sku.is_optional && (
+                            <p className="text-[11px] text-zinc-400">Item opcional</p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            aria-label={sku.is_visible ? 'Esconder item' : 'Exibir item'}
+                            onClick={() =>
+                              updateSku(sku.key, { is_visible: !sku.is_visible })
+                            }
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                          >
+                            {sku.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Excluir item"
+                            onClick={() =>
+                              setSkus((prev) => prev.filter((item) => item.key !== sku.key))
+                            }
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSkus((prev) => [...prev, emptySku(true)])}
+                  className="cursor-pointer text-sm text-blue-600 hover:text-blue-700"
+                >
+                  + Vincular opcional
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSkus((prev) => [...prev, emptySku(false)])}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md bg-blue-600 px-3 text-sm font-medium text-white hover:bg-blue-700"
+                >
+                  <Plus size={14} />
+                  Adicionar Item
+                </button>
+              </section>
+
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-zinc-800">Opções</h3>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      value={newGroupName}
+                      onChange={(event) => setNewGroupName(event.target.value)}
+                      placeholder="Nome do modelo"
+                      className="h-8 w-40 border-zinc-300 bg-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={creatingGroup}
+                      onClick={() => void addOptionModel()}
+                      className="cursor-pointer text-sm whitespace-nowrap text-blue-600 hover:text-blue-700 disabled:opacity-50"
+                    >
+                      + Modelo de Opções
+                    </button>
+                  </div>
+                </div>
+
+                <select
+                  value={linkOptionId}
+                  onChange={(event) => {
+                    const id = event.target.value
+                    if (id) attachOption(id)
+                  }}
+                  className="h-9 w-full cursor-pointer rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-500"
+                >
+                  <option value="">Clique para vincular um modelo de opção</option>
+                  {availableOptions.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="overflow-hidden rounded-md border border-zinc-200 bg-white">
+                  {attached.map((item, index) => (
+                    <div
+                      key={item.key}
+                      className={cn(
+                        'flex items-center gap-2 px-3 py-2',
+                        index < attached.length - 1 && 'border-b border-zinc-100'
+                      )}
+                    >
+                      <GripVertical size={16} className="text-zinc-300" />
+                      <p className="min-w-0 flex-1 truncate text-sm text-zinc-800">
+                        {item.name}
+                      </p>
+                      <button
+                        type="button"
+                        aria-label={item.is_visible ? 'Esconder opção' : 'Exibir opção'}
+                        onClick={() =>
+                          setAttached((prev) =>
+                            prev.map((group) =>
+                              group.key === item.key
+                                ? { ...group, is_visible: !group.is_visible }
+                                : group
+                            )
+                          )
+                        }
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100"
+                      >
+                        {item.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Editar opção"
+                        onClick={() => void renameOption(item)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Desvincular opção"
+                        onClick={() => void removeAttached(item)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                  {attached.length === 0 && (
+                    <p className="px-3 py-6 text-center text-sm text-zinc-400">
+                      Nenhuma opção vinculada.
+                    </p>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 bg-zinc-50 px-5 py-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+          >
+            FECHAR
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => void save()}
+            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {saving ? 'Salvando...' : 'SALVAR'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+function emptySku(
+  optional: boolean,
+  name = '',
+  priceCents = 0,
+  description = ''
+): DraftSku {
+  return {
+    key: crypto.randomUUID(),
+    name,
+    description,
+    weight: '',
+    price: priceCents ? (priceCents / 100).toFixed(2).replace('.', ',') : '',
+    is_visible: true,
+    is_optional: optional,
+  }
+}
+
+function Field({
+  label,
+  htmlFor,
+  hint,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  hint?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="grid gap-1.5 sm:grid-cols-[110px_1fr] sm:items-start sm:gap-3">
+      <div className="flex items-center gap-1.5 sm:pt-2">
+        <label htmlFor={htmlFor} className="text-sm text-zinc-700">
+          {label}:
+        </label>
+        {hint && (
+          <Tooltip content={hint}>
+            <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-zinc-400 text-[10px] font-bold text-white">
+              ?
+            </span>
+          </Tooltip>
+        )}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
+}
+
+function Flag({
+  checked,
+  onChange,
+  hint,
+  children,
+}: {
+  checked: boolean
+  onChange: (value: boolean) => void
+  hint?: string
+  children: React.ReactNode
+}) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-700">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 cursor-pointer rounded border-zinc-300"
+      />
+      {children}
+      {hint && (
+        <Tooltip content={hint}>
+          <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-zinc-400 text-[10px] font-bold text-white">
+            ?
+          </span>
+        </Tooltip>
+      )}
+    </label>
+  )
+}

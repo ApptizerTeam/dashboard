@@ -44,6 +44,38 @@ export interface MenuCategorySchedule {
   ends_at: string
 }
 
+export type MenuSpicyLevel = 'off' | 'mild' | 'medium' | 'hot'
+
+export interface MenuProductImage {
+  id: string
+  image_url: string
+  sort_order: number
+}
+
+export interface MenuProductSku {
+  id: string
+  name: string
+  description: string | null
+  weight_grams: number | null
+  price_cents: number
+  is_visible: boolean
+  is_optional: boolean
+  sort_order: number
+}
+
+export interface MenuOptionGroup {
+  id: string
+  name: string
+}
+
+export interface MenuProductOptionGroup {
+  id: string
+  option_group_id: string
+  name: string
+  is_visible: boolean
+  sort_order: number
+}
+
 export interface MenuProduct {
   id: string
   category_id: string | null
@@ -52,10 +84,28 @@ export interface MenuProduct {
   modifiers: string[]
   price_cents: number
   image_url: string | null
+  printer_id: string | null
+  min_qty: number
+  max_qty: number | null
+  block_add_to_cart: boolean
+  separate_print: boolean
+  is_18_plus: boolean
+  is_gluten_free: boolean
+  is_lactose_free: boolean
+  is_vegetarian: boolean
+  is_vegan: boolean
+  is_new: boolean
+  is_combo: boolean
+  is_pizza: boolean
+  serves: number | null
+  spicy_level: MenuSpicyLevel
   sort_order: number
   is_visible: boolean
   is_available: boolean
   is_recommended: boolean
+  images?: MenuProductImage[]
+  skus?: MenuProductSku[]
+  option_groups?: MenuProductOptionGroup[]
 }
 
 export interface MenuHighlight {
@@ -95,14 +145,48 @@ export interface MenuOverview {
   offers: MenuOffer[]
   languages: MenuLanguage[]
   printers: RestaurantPrinter[]
+  option_groups: MenuOptionGroup[]
   permissions: {
     manage: boolean
   }
 }
 
 export const CATEGORY_DESCRIPTION_MAX = 150
-export const PRODUCT_DESCRIPTION_MAX = 300
+export const PRODUCT_DESCRIPTION_MAX = 500
 export const PRODUCT_NAME_MAX = 120
+
+export type MenuProductPayload = {
+  category_id?: string | null
+  name?: string
+  description?: string | null
+  min_qty?: number
+  max_qty?: number | null
+  printer_id?: string | null
+  block_add_to_cart?: boolean
+  separate_print?: boolean
+  is_18_plus?: boolean
+  is_gluten_free?: boolean
+  is_lactose_free?: boolean
+  is_vegetarian?: boolean
+  is_vegan?: boolean
+  is_new?: boolean
+  is_combo?: boolean
+  is_pizza?: boolean
+  serves?: number | null
+  spicy_level?: MenuSpicyLevel
+  is_recommended?: boolean
+  is_visible?: boolean
+  is_available?: boolean
+  skus?: Array<{
+    name: string
+    description?: string | null
+    weight_grams?: number | null
+    price_cents: number
+    is_visible?: boolean
+    is_optional?: boolean
+  }>
+  option_groups?: Array<{ option_group_id: string; is_visible?: boolean }>
+}
 
 export async function getMenuOverview(): Promise<MenuOverview> {
   const { data } = await api.get<MenuOverview>('/restaurants/me/menu')
@@ -116,15 +200,16 @@ export async function reorderMenuResource(
   await api.put(`/restaurants/me/menu/${resource}/reorder`, { ids })
 }
 
-export async function createMenuProduct(payload: {
-  category_id?: string | null
-  name: string
-  description?: string | null
-  price_cents: number
-  is_visible?: boolean
-  is_available?: boolean
-  is_recommended?: boolean
-}): Promise<MenuProduct> {
+export async function getMenuProduct(productId: string): Promise<MenuProduct> {
+  const { data } = await api.get<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}`
+  )
+  return data.product
+}
+
+export async function createMenuProduct(
+  payload: MenuProductPayload & { name: string }
+): Promise<MenuProduct> {
   const { data } = await api.post<{ product: MenuProduct }>(
     '/restaurants/me/menu/products',
     payload
@@ -134,15 +219,7 @@ export async function createMenuProduct(payload: {
 
 export async function updateMenuProduct(
   productId: string,
-  payload: {
-    category_id?: string | null
-    name?: string
-    description?: string | null
-    price_cents?: number
-    is_recommended?: boolean
-    is_visible?: boolean
-    is_available?: boolean
-  }
+  payload: MenuProductPayload
 ): Promise<MenuProduct> {
   const { data } = await api.patch<{ product: MenuProduct }>(
     `/restaurants/me/menu/products/${productId}`,
@@ -163,15 +240,41 @@ export async function uploadMenuProductImage(
   return data.product
 }
 
-export async function removeMenuProductImage(productId: string): Promise<MenuProduct> {
+export async function removeMenuProductImage(
+  productId: string,
+  imageId: string
+): Promise<MenuProduct> {
   const { data } = await api.delete<{ product: MenuProduct }>(
-    `/restaurants/me/menu/products/${productId}/image`
+    `/restaurants/me/menu/products/${productId}/images/${imageId}`
   )
   return data.product
 }
 
 export async function deleteMenuProduct(productId: string): Promise<void> {
   await api.delete(`/restaurants/me/menu/products/${productId}`)
+}
+
+export async function createOptionGroup(name: string): Promise<MenuOptionGroup> {
+  const { data } = await api.post<{ option_group: MenuOptionGroup }>(
+    '/restaurants/me/menu/option-groups',
+    { name }
+  )
+  return data.option_group
+}
+
+export async function updateOptionGroup(
+  groupId: string,
+  name: string
+): Promise<MenuOptionGroup> {
+  const { data } = await api.patch<{ option_group: MenuOptionGroup }>(
+    `/restaurants/me/menu/option-groups/${groupId}`,
+    { name }
+  )
+  return data.option_group
+}
+
+export async function deleteOptionGroup(groupId: string): Promise<void> {
+  await api.delete(`/restaurants/me/menu/option-groups/${groupId}`)
 }
 
 export async function updateMenuLanguage(
