@@ -56,7 +56,7 @@ export interface MenuProductSku {
   id: string
   name: string
   description: string | null
-  weight_grams: number | null
+  pdv_code: string | null
   price_cents: number
   is_visible: boolean
   is_optional: boolean
@@ -180,7 +180,7 @@ export type MenuProductPayload = {
   skus?: Array<{
     name: string
     description?: string | null
-    weight_grams?: number | null
+    pdv_code?: string | null
     price_cents: number
     is_visible?: boolean
     is_optional?: boolean

@@ -48,7 +48,7 @@ interface DraftSku {
   key: string
   name: string
   description: string
-  weight: string
+  pdv_code: string
   price: string
   is_visible: boolean
   is_optional: boolean
@@ -73,13 +73,6 @@ function parseCents(value: string): number | null {
   if (normalized === '') return 0
   const n = Number(normalized)
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null
-}
-
-function parseGrams(value: string): number | null {
-  const trimmed = value.trim()
-  if (!trimmed) return null
-  const n = Number(trimmed.replace(',', '.'))
-  return Number.isInteger(n) && n >= 0 ? n : null
 }
 
 export function ProdutoModal({
@@ -206,7 +199,7 @@ export function ProdutoModal({
             key: sku.id,
             name: sku.name,
             description: sku.description ?? '',
-            weight: sku.weight_grams != null ? String(sku.weight_grams) : '',
+            pdv_code: sku.pdv_code ?? '',
             price: (sku.price_cents / 100).toFixed(2).replace('.', ','),
             is_visible: sku.is_visible,
             is_optional: sku.is_optional,
@@ -349,7 +342,7 @@ export function ProdutoModal({
       .map((sku) => ({
         name: sku.name.trim(),
         description: sku.description.trim() || null,
-        weight_grams: parseGrams(sku.weight),
+        pdv_code: sku.pdv_code.trim() || null,
         price_cents: parseCents(sku.price) ?? 0,
         is_visible: sku.is_visible,
         is_optional: sku.is_optional,
@@ -675,7 +668,7 @@ export function ProdutoModal({
                           <ImageIcon size={16} />
                         </div>
                         <div className="min-w-0 flex-1 space-y-2">
-                          <div className="grid grid-cols-[1fr_70px_90px] gap-1.5">
+                          <div className="grid grid-cols-[1fr_88px_90px] gap-1.5">
                             <Input
                               value={sku.name}
                               onChange={(event) =>
@@ -685,11 +678,12 @@ export function ProdutoModal({
                               className="h-8 border-zinc-300"
                             />
                             <Input
-                              value={sku.weight}
+                              value={sku.pdv_code}
                               onChange={(event) =>
-                                updateSku(sku.key, { weight: event.target.value })
+                                updateSku(sku.key, { pdv_code: event.target.value })
                               }
-                              placeholder="g"
+                              placeholder="Nº PDV"
+                              title="Código do produto no PDV"
                               className="h-8 border-zinc-300"
                             />
                             <Input
@@ -887,7 +881,7 @@ function emptySku(
     key: crypto.randomUUID(),
     name,
     description,
-    weight: '',
+    pdv_code: '',
     price: priceCents ? (priceCents / 100).toFixed(2).replace('.', ',') : '',
     is_visible: true,
     is_optional: optional,
