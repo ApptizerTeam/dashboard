@@ -130,31 +130,14 @@ export function ModelosOpcoesListaModal({
               >
                 Modelos de Opções
               </h2>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!canManage}
-                  onClick={() =>
-                    toast.info('Importação de modelos de opção em breve.')
-                  }
-                  className={cn(
-                    'inline-flex h-9 items-center rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 transition-colors',
-                    canManage
-                      ? 'cursor-pointer hover:bg-zinc-50'
-                      : 'cursor-not-allowed opacity-60'
-                  )}
-                >
-                  Importar Modelo de Opção
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Fechar"
-                  className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
-                >
-                  <X size={18} />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Fechar"
+                className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
+              >
+                <X size={18} />
+              </button>
             </div>
 
             <div className="space-y-4 overflow-y-auto px-5 py-4">

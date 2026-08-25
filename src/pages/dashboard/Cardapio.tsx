@@ -45,11 +45,14 @@ import {
   createMenuCategory,
   deleteMenuCategory,
   deleteMenuProduct,
+  duplicateMenuProduct,
   getCategorySchedules,
   getMenuOverview,
+  getProductSchedules,
   removeMenuCategoryImage,
   reorderMenuResource,
   replaceCategorySchedules,
+  replaceProductSchedules,
   updateMenuCategory,
   updateMenuLanguage,
   updateMenuProduct,
@@ -890,8 +893,13 @@ function CategoriasDoCardapio() {
       )}
 
       {scheduling && (
-        <AgendamentoCategoriaModal
-          category={scheduling}
+        <AgendamentoHorariosModal
+          title="Horários ativos da categoria"
+          entityId={scheduling.id}
+          load={() => getCategorySchedules(scheduling.id)}
+          save={(schedules) =>
+            replaceCategorySchedules(scheduling.id, schedules).then(() => undefined)
+          }
           onClose={() => setScheduling(null)}
         />
       )}
@@ -971,8 +979,9 @@ function StatusBadge({
         aria-disabled={disabled}
         onClick={disabled ? undefined : onClick}
         className={cn(
-          'rounded-full px-2 py-0.5 text-xs font-medium text-white transition-opacity',
+          'rounded-full px-2 py-0.5 text-xs font-medium transition-opacity',
           STATUS_TONES[tone][on ? 'on' : 'off'],
+          tone === 'availability' && on ? 'text-zinc-900' : 'text-white',
           disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:opacity-85'
         )}
       >
@@ -1448,11 +1457,19 @@ function overlaps(a: ScheduleSlot, b: { starts_at: string; ends_at: string }): b
   return a.starts_at < b.ends_at && b.starts_at < a.ends_at
 }
 
-function AgendamentoCategoriaModal({
-  category,
+function AgendamentoHorariosModal({
+  title,
+  entityId,
+  load,
+  save,
   onClose,
 }: {
-  category: MenuCategory
+  title: string
+  entityId: string
+  load: () => Promise<Array<{ id: string; weekday: number; starts_at: string; ends_at: string }>>
+  save: (
+    schedules: Array<{ weekday: number; starts_at: string; ends_at: string }>
+  ) => Promise<void>
   onClose: () => void
 }) {
   const [slots, setSlots] = useState<ScheduleSlot[]>([])
@@ -1469,8 +1486,9 @@ function AgendamentoCategoriaModal({
 
   useEffect(() => {
     let active = true
+    setLoading(true)
 
-    getCategorySchedules(category.id)
+    load()
       .then((schedules) => {
         if (!active) return
         setSlots(
@@ -1492,7 +1510,9 @@ function AgendamentoCategoriaModal({
     return () => {
       active = false
     }
-  }, [category.id])
+    // entityId trava o reload; load fecha sobre o id atual.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entityId])
 
   function addSlot(weekday: number) {
     setSlots((prev) => {
@@ -1551,11 +1571,10 @@ function AgendamentoCategoriaModal({
     })
   }
 
-  async function save() {
+  async function handleSave() {
     setSaving(true)
     try {
-      await replaceCategorySchedules(
-        category.id,
+      await save(
         slots.map(({ weekday, starts_at, ends_at }) => ({
           weekday,
           starts_at,
@@ -1580,15 +1599,15 @@ function AgendamentoCategoriaModal({
       />
       <div
         role="dialog"
-        aria-labelledby="category-schedule-title"
+        aria-labelledby="schedule-modal-title"
         className="relative z-10 flex max-h-[90vh] w-full max-w-[620px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
       >
         <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
           <h2
-            id="category-schedule-title"
+            id="schedule-modal-title"
             className="text-lg font-semibold text-zinc-800"
           >
-            Horários ativos da categoria
+            {title}
           </h2>
           <button
             type="button"
@@ -1707,7 +1726,7 @@ function AgendamentoCategoriaModal({
           <Button
             type="button"
             disabled={saving || loading}
-            onClick={() => void save()}
+            onClick={() => void handleSave()}
             className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? 'Salvando...' : 'SALVAR'}
@@ -1787,6 +1806,7 @@ function ProdutosDoCardapio() {
   const [creatingCategory, setCreatingCategory] = useState(false)
   const [managingOptions, setManagingOptions] = useState(false)
   const [optionGroups, setOptionGroups] = useState<MenuOptionGroup[]>([])
+  const [schedulingProduct, setSchedulingProduct] = useState<MenuProduct | null>(null)
   const [deletingProduct, setDeletingProduct] = useState<MenuProduct | null>(null)
   const [hidingProduct, setHidingProduct] = useState<MenuProduct | null>(null)
   const [visibility, setVisibility] = useState<VisibilityFilterValue>('all')
@@ -1949,6 +1969,16 @@ function ProdutosDoCardapio() {
     }
   }
 
+  async function duplicateProduct(product: MenuProduct) {
+    try {
+      const saved = await duplicateMenuProduct(product.id)
+      setProducts((prev) => [...prev, saved])
+      toast.success('Produto duplicado.')
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível duplicar o produto.'))
+    }
+  }
+
   if (loading) return <SectionLoading />
 
   return (
@@ -2063,6 +2093,8 @@ function ProdutosDoCardapio() {
             canManage={canManage}
             onToggleRecommend={() => void toggleRecommend(item)}
             onEdit={() => setEditing(item)}
+            onDuplicate={() => void duplicateProduct(item)}
+            onSchedule={() => setSchedulingProduct(item)}
             onToggleVisible={() => toggleProductVisible(item)}
             onToggleAvailable={() =>
               void applyProductStatus(item, { is_available: !item.is_available })
@@ -2119,6 +2151,18 @@ function ProdutosDoCardapio() {
           canManage={canManage}
           onClose={() => setManagingOptions(false)}
           onChange={setOptionGroups}
+        />
+      )}
+
+      {schedulingProduct && (
+        <AgendamentoHorariosModal
+          title="Horários ativos do produto"
+          entityId={schedulingProduct.id}
+          load={() => getProductSchedules(schedulingProduct.id)}
+          save={(schedules) =>
+            replaceProductSchedules(schedulingProduct.id, schedules).then(() => undefined)
+          }
+          onClose={() => setSchedulingProduct(null)}
         />
       )}
 
@@ -2202,6 +2246,8 @@ function ProductRow({
   canManage,
   onToggleRecommend,
   onEdit,
+  onDuplicate,
+  onSchedule,
   onToggleVisible,
   onToggleAvailable,
   onDelete,
@@ -2211,6 +2257,8 @@ function ProductRow({
   canManage: boolean
   onToggleRecommend: () => void
   onEdit: () => void
+  onDuplicate: () => void
+  onSchedule: () => void
   onToggleVisible: () => void
   onToggleAvailable: () => void
   onDelete: () => void
@@ -2292,27 +2340,33 @@ function ProductRow({
                   disabled={!canManage}
                   onClick={onToggleAvailable}
                 />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <label
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full bg-zinc-200 px-2 py-0.5 text-xs text-zinc-600',
-                    canManage ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
-                  )}
+                <Tooltip
+                  content={
+                    !canManage
+                      ? 'Você não tem permissão para alterar'
+                      : item.is_recommended
+                        ? 'Clique para remover a recomendação'
+                        : 'Clique para recomendar este produto'
+                  }
                 >
-                  <input
-                    type="checkbox"
-                    checked={item.is_recommended}
-                    disabled={!canManage}
-                    onChange={onToggleRecommend}
+                  <button
+                    type="button"
+                    aria-pressed={item.is_recommended}
+                    aria-disabled={!canManage}
+                    onClick={canManage ? onToggleRecommend : undefined}
                     className={cn(
-                      'h-3 w-3 rounded border-zinc-300',
-                      canManage ? 'cursor-pointer' : 'cursor-not-allowed'
+                      'rounded-full px-2 py-0.5 text-xs font-medium transition-colors',
+                      item.is_recommended
+                        ? 'bg-amber-400 text-zinc-900'
+                        : 'bg-transparent text-zinc-600 hover:bg-zinc-100',
+                      canManage
+                        ? 'cursor-pointer'
+                        : 'cursor-not-allowed opacity-60'
                     )}
-                  />
-                  Recomendar
-                </label>
+                  >
+                    {item.is_recommended ? 'Recomendado pela casa' : 'Recomendar'}
+                  </button>
+                </Tooltip>
               </div>
 
               <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
@@ -2323,7 +2377,24 @@ function ProductRow({
                 >
                   <Pencil size={14} />
                 </IconAction>
-                <IconAction label="Agendamento (em breve)">
+                <IconAction
+                  label={
+                    canManage ? 'Duplicar produto' : 'Você não tem permissão para duplicar'
+                  }
+                  disabled={!canManage}
+                  onClick={onDuplicate}
+                >
+                  <Copy size={14} />
+                </IconAction>
+                <IconAction
+                  label={
+                    canManage
+                      ? 'Agendamento'
+                      : 'Você não tem permissão para agendar'
+                  }
+                  disabled={!canManage}
+                  onClick={onSchedule}
+                >
                   <Clock size={14} />
                 </IconAction>
                 <IconAction label="Opções (em breve)">

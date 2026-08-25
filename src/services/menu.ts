@@ -44,6 +44,8 @@ export interface MenuCategorySchedule {
   ends_at: string
 }
 
+export type MenuProductSchedule = MenuCategorySchedule
+
 export type MenuSpicyLevel = 'off' | 'mild' | 'medium' | 'hot'
 
 export interface MenuProductImage {
@@ -256,6 +258,33 @@ export async function updateMenuProduct(
     payload
   )
   return data.product
+}
+
+export async function duplicateMenuProduct(productId: string): Promise<MenuProduct> {
+  const { data } = await api.post<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}/duplicate`
+  )
+  return data.product
+}
+
+export async function getProductSchedules(
+  productId: string
+): Promise<MenuProductSchedule[]> {
+  const { data } = await api.get<{ schedules: MenuProductSchedule[] }>(
+    `/restaurants/me/menu/products/${productId}/schedules`
+  )
+  return data.schedules
+}
+
+export async function replaceProductSchedules(
+  productId: string,
+  schedules: Array<{ weekday: number; starts_at: string; ends_at: string }>
+): Promise<MenuProductSchedule[]> {
+  const { data } = await api.put<{ schedules: MenuProductSchedule[] }>(
+    `/restaurants/me/menu/products/${productId}/schedules`,
+    { schedules }
+  )
+  return data.schedules
 }
 
 export async function uploadMenuProductImage(
