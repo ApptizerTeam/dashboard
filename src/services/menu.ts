@@ -72,6 +72,9 @@ export interface MenuProductSku {
   is_visible: boolean
   is_optional: boolean
   sort_order: number
+  image_url?: string | null
+  image_path?: string | null
+  linked_product_id?: string | null
   option_groups?: Array<{
     option_group_id: string
     name: string
@@ -224,6 +227,8 @@ export type MenuProductPayload = {
     price_cents: number
     is_visible?: boolean
     is_optional?: boolean
+    linked_product_id?: string | null
+    image_path?: string | null
     option_groups?: Array<{ option_group_id: string; is_visible?: boolean }>
   }>
   option_groups?: Array<{ option_group_id: string; is_visible?: boolean }>
@@ -324,6 +329,29 @@ export async function uploadMenuProductImage(
     `/restaurants/me/menu/products/${productId}/image`,
     image,
     { headers: { 'Content-Type': image.type } }
+  )
+  return data.product
+}
+
+export async function uploadMenuProductSkuImage(
+  productId: string,
+  skuId: string,
+  image: Blob
+): Promise<MenuProduct> {
+  const { data } = await api.post<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}/skus/${skuId}/image`,
+    image,
+    { headers: { 'Content-Type': image.type } }
+  )
+  return data.product
+}
+
+export async function removeMenuProductSkuImage(
+  productId: string,
+  skuId: string
+): Promise<MenuProduct> {
+  const { data } = await api.delete<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}/skus/${skuId}/image`
   )
   return data.product
 }

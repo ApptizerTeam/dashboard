@@ -18,6 +18,7 @@ import { ACCEPTED_IMAGE_TYPES, ImageError, prepareImageUpload } from '@/lib/imag
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
+import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
 import {
   PRODUCT_DESCRIPTION_MAX,
   PRODUCT_NAME_MAX,
@@ -26,6 +27,7 @@ import {
   removeMenuProductImage,
   updateMenuProduct,
   uploadMenuProductImage,
+  uploadMenuProductSkuImage,
   type MenuCategory,
   type MenuOptionGroup,
   type MenuProduct,
@@ -45,13 +47,19 @@ const SPICY_OPTIONS: Array<{ value: MenuSpicyLevel; label: string }> = [
 ]
 
 interface DraftSku {
-  key: string
+  id: string
   name: string
   description: string
   pdv_code: string
   price: string
   is_visible: boolean
   is_optional: boolean
+  linked_product_id: string | null
+  photo: {
+    preview: string
+    blob?: Blob
+    path: string | null
+  } | null
   /** Opcionais ligados a esta linha (SKU), separados da seção Opções do item. */
   optionals: AttachedOption[]
 }
@@ -64,7 +72,7 @@ interface DraftPhoto {
 }
 
 interface AttachedOption {
-  key: string
+  id: string
   /** Vazio enquanto o select ainda está em "Selecione". */
   option_group_id: string
   name: string
@@ -126,6 +134,10 @@ export function ProdutoModal({
   const [optionEditorId, setOptionEditorId] = useState<string | null | false>(false)
   const [saving, setSaving] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const skuFileInputs = useRef<Record<string, HTMLInputElement | null>>({})
+
+  const skuDrag = useDragReorder(setSkus)
+  const optionDrag = useDragReorder(setAttached)
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
@@ -198,15 +210,22 @@ export function ProdutoModal({
     setSkus(
       (product.skus ?? []).length > 0
         ? product.skus!.map((sku) => ({
-            key: sku.id,
+            id: sku.id,
             name: sku.name,
             description: sku.description ?? '',
             pdv_code: sku.pdv_code ?? '',
             price: (sku.price_cents / 100).toFixed(2).replace('.', ','),
             is_visible: sku.is_visible,
             is_optional: sku.is_optional,
+            linked_product_id: sku.linked_product_id ?? null,
+            photo: sku.image_url
+              ? {
+                  preview: sku.image_url,
+                  path: sku.image_path ?? null,
+                }
+              : null,
             optionals: (sku.option_groups ?? []).map((group) => ({
-              key: `${sku.id}-${group.option_group_id}`,
+              id: `${sku.id}-${group.option_group_id}`,
               option_group_id: group.option_group_id,
               name: group.name,
               is_visible: group.is_visible,
@@ -216,7 +235,7 @@ export function ProdutoModal({
     )
     setAttached(
       (product.option_groups ?? []).map((group) => ({
-        key: group.id,
+        id: group.id,
         option_group_id: group.option_group_id,
         name: group.name,
         is_visible: group.is_visible,
@@ -267,16 +286,27 @@ export function ProdutoModal({
     if (photo.blob) URL.revokeObjectURL(photo.preview)
   }
 
-  function updateSku(key: string, patch: Partial<DraftSku>) {
-    setSkus((prev) => prev.map((sku) => (sku.key === key ? { ...sku, ...patch } : sku)))
+  function updateSku(id: string, patch: Partial<DraftSku>) {
+    setSkus((prev) => prev.map((sku) => (sku.id === id ? { ...sku, ...patch } : sku)))
   }
 
   function linkCatalogProduct(sourceId: string) {
     const source = catalog.find((item) => item.id === sourceId)
     if (!source) return
+    if (skus.some((sku) => sku.linked_product_id === source.id)) {
+      toast.error('Esse produto já está vinculado.')
+      setLinkProductId('')
+      return
+    }
     setSkus((prev) => [
       ...prev,
-      emptySku(false, source.name, source.price_cents, source.description ?? ''),
+      {
+        ...emptySku(false, source.name, source.price_cents, source.description ?? ''),
+        linked_product_id: source.id,
+        photo: source.image_url
+          ? { preview: source.image_url, path: null }
+          : null,
+      },
     ])
     setLinkProductId('')
   }
@@ -287,7 +317,7 @@ export function ProdutoModal({
     setAttached((prev) => [
       ...prev,
       {
-        key: crypto.randomUUID(),
+        id: crypto.randomUUID(),
         option_group_id: group.id,
         name: group.name,
         is_visible: true,
@@ -297,16 +327,16 @@ export function ProdutoModal({
   }
 
   /** Abre uma linha aninhada sob um SKU (não mistura com a seção Opções). */
-  function addSkuOptional(skuKey: string) {
+  function addSkuOptional(skuId: string) {
     setSkus((prev) =>
       prev.map((sku) =>
-        sku.key === skuKey
+        sku.id === skuId
           ? {
               ...sku,
               optionals: [
                 ...sku.optionals,
                 {
-                  key: crypto.randomUUID(),
+                  id: crypto.randomUUID(),
                   option_group_id: '',
                   name: '',
                   is_visible: true,
@@ -318,15 +348,15 @@ export function ProdutoModal({
     )
   }
 
-  function chooseSkuOptional(skuKey: string, optionalKey: string, groupId: string) {
+  function chooseSkuOptional(skuId: string, optionalId: string, groupId: string) {
     const group = groups.find((item) => item.id === groupId)
     setSkus((prev) =>
       prev.map((sku) => {
-        if (sku.key !== skuKey) return sku
+        if (sku.id !== skuId) return sku
         if (
           groupId &&
           sku.optionals.some(
-            (item) => item.key !== optionalKey && item.option_group_id === groupId
+            (item) => item.id !== optionalId && item.option_group_id === groupId
           )
         ) {
           toast.error('Esse modelo de opção já está vinculado neste item.')
@@ -335,7 +365,7 @@ export function ProdutoModal({
         return {
           ...sku,
           optionals: sku.optionals.map((item) =>
-            item.key === optionalKey
+            item.id === optionalId
               ? {
                   ...item,
                   option_group_id: groupId,
@@ -344,6 +374,43 @@ export function ProdutoModal({
               : item
           ),
         }
+      })
+    )
+  }
+
+  async function pickSkuPhoto(skuId: string, event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const blob = await prepareImageUpload(file)
+      setSkus((prev) =>
+        prev.map((sku) => {
+          if (sku.id !== skuId) return sku
+          if (sku.photo?.blob) URL.revokeObjectURL(sku.photo.preview)
+          return {
+            ...sku,
+            photo: {
+              blob,
+              preview: URL.createObjectURL(blob),
+              path: null,
+            },
+          }
+        })
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError ? error.message : 'Não foi possível processar a imagem.'
+      )
+    }
+  }
+
+  function clearSkuPhoto(skuId: string) {
+    setSkus((prev) =>
+      prev.map((sku) => {
+        if (sku.id !== skuId) return sku
+        if (sku.photo?.blob) URL.revokeObjectURL(sku.photo.preview)
+        return { ...sku, photo: null }
       })
     )
   }
@@ -365,7 +432,7 @@ export function ProdutoModal({
       return [
         ...prev,
         {
-          key: crypto.randomUUID(),
+          id: crypto.randomUUID(),
           option_group_id: saved.id,
           name: saved.name,
           is_visible: true,
@@ -384,22 +451,23 @@ export function ProdutoModal({
   }
 
   async function save() {
-    const parsedSkus = skus
-      .filter((sku) => sku.name.trim().length > 0)
-      .map((sku) => ({
-        name: sku.name.trim(),
-        description: sku.description.trim() || null,
-        pdv_code: sku.pdv_code.trim() || null,
-        price_cents: parseCents(sku.price) ?? 0,
-        is_visible: sku.is_visible,
-        is_optional: sku.is_optional,
-        option_groups: sku.optionals
-          .filter((item) => item.option_group_id)
-          .map((item) => ({
-            option_group_id: item.option_group_id,
-            is_visible: item.is_visible,
-          })),
-      }))
+    const draftSkus = skus.filter((sku) => sku.name.trim().length > 0)
+    const parsedSkus = draftSkus.map((sku) => ({
+      name: sku.name.trim(),
+      description: sku.description.trim() || null,
+      pdv_code: sku.pdv_code.trim() || null,
+      price_cents: parseCents(sku.price) ?? 0,
+      is_visible: sku.is_visible,
+      is_optional: sku.is_optional,
+      linked_product_id: sku.linked_product_id,
+      image_path: sku.photo?.blob ? null : (sku.photo?.path ?? null),
+      option_groups: sku.optionals
+        .filter((item) => item.option_group_id)
+        .map((item) => ({
+          option_group_id: item.option_group_id,
+          is_visible: item.is_visible,
+        })),
+    }))
 
     if (parsedSkus.length === 0) {
       toast.error('Adicione ao menos um item em Produtos.')
@@ -445,6 +513,16 @@ export function ProdutoModal({
       }
       for (const photo of photos) {
         if (photo.blob) saved = await uploadMenuProductImage(saved.id, photo.blob)
+      }
+
+      const savedSkus = [...(saved.skus ?? [])].sort(
+        (a, b) => a.sort_order - b.sort_order
+      )
+      for (let index = 0; index < draftSkus.length; index += 1) {
+        const draft = draftSkus[index]
+        const target = savedSkus[index]
+        if (!draft?.photo?.blob || !target) continue
+        saved = await uploadMenuProductSkuImage(saved.id, target.id, draft.photo.blob)
       }
 
       toast.success(productId ? 'Produto atualizado.' : 'Produto criado.')
@@ -712,186 +790,190 @@ export function ProdutoModal({
                 </select>
 
                 <div className="space-y-3">
-                  {skus.map((sku) => (
-                    <div
-                      key={sku.key}
-                      className="rounded-md border border-zinc-200 bg-white p-3"
-                    >
-                      <div className="flex items-start gap-2">
-                        <GripVertical size={16} className="mt-2 shrink-0 text-zinc-300" />
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-50 text-zinc-400">
-                          <ImageIcon size={16} />
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-2">
-                          <div className="grid grid-cols-[1fr_88px_90px] gap-1.5">
-                            <Input
-                              value={sku.name}
-                              onChange={(event) =>
-                                updateSku(sku.key, { name: event.target.value })
-                              }
-                              placeholder="Nome"
-                              className="h-8 border-zinc-300"
+                  {skus.map((sku) => {
+                    const linkedName = sku.linked_product_id
+                      ? catalog.find((item) => item.id === sku.linked_product_id)?.name
+                      : null
+                    const photoPreview =
+                      sku.photo?.preview ??
+                      (sku.linked_product_id
+                        ? catalog.find((item) => item.id === sku.linked_product_id)
+                            ?.image_url
+                        : null)
+
+                    return (
+                      <div
+                        key={sku.id}
+                        {...skuDrag.itemProps(sku.id)}
+                        className={cn(
+                          'rounded-md border border-zinc-200 bg-white p-3',
+                          skuDrag.isDragging(sku.id) && 'opacity-50'
+                        )}
+                      >
+                        <div className="flex items-start gap-2">
+                          <ModalDragHandle drag={skuDrag} id={sku.id} className="mt-2" />
+                          <div className="shrink-0">
+                            <input
+                              ref={(node) => {
+                                skuFileInputs.current[sku.id] = node
+                              }}
+                              type="file"
+                              accept={ACCEPTED_IMAGE_TYPES}
+                              className="hidden"
+                              onChange={(event) => void pickSkuPhoto(sku.id, event)}
                             />
+                            {photoPreview ? (
+                              <div className="relative h-9 w-9">
+                                <img
+                                  src={photoPreview}
+                                  alt=""
+                                  className="h-9 w-9 rounded border border-zinc-200 object-cover"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label="Remover foto do item"
+                                  onClick={() => clearSkuPhoto(sku.id)}
+                                  className="absolute -top-1.5 -right-1.5 inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full bg-zinc-800 text-white"
+                                >
+                                  <X size={10} />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-label="Adicionar foto do item"
+                                onClick={() => skuFileInputs.current[sku.id]?.click()}
+                                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded border border-dashed border-zinc-300 bg-zinc-50 text-zinc-400 hover:bg-zinc-100"
+                              >
+                                <ImageIcon size={16} />
+                              </button>
+                            )}
+                            {photoPreview && (
+                              <button
+                                type="button"
+                                onClick={() => skuFileInputs.current[sku.id]?.click()}
+                                className="mt-1 w-9 cursor-pointer text-[10px] text-blue-600 hover:text-blue-700"
+                              >
+                                Trocar
+                              </button>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-2">
+                            {linkedName && (
+                              <p className="text-[11px] font-medium text-blue-600">
+                                Vinculado: {linkedName}
+                              </p>
+                            )}
+                            <div className="grid grid-cols-[1fr_88px_90px] gap-1.5">
+                              <Input
+                                value={sku.name}
+                                onChange={(event) =>
+                                  updateSku(sku.id, { name: event.target.value })
+                                }
+                                placeholder="Nome"
+                                className="h-8 border-zinc-300"
+                              />
+                              <Input
+                                value={sku.pdv_code}
+                                onChange={(event) =>
+                                  updateSku(sku.id, { pdv_code: event.target.value })
+                                }
+                                placeholder="Nº PDV"
+                                title="Código do produto no PDV"
+                                className="h-8 border-zinc-300"
+                              />
+                              <Input
+                                value={sku.price}
+                                onChange={(event) =>
+                                  updateSku(sku.id, { price: event.target.value })
+                                }
+                                placeholder="0,00"
+                                className="h-8 border-zinc-300"
+                              />
+                            </div>
                             <Input
-                              value={sku.pdv_code}
+                              value={sku.description}
                               onChange={(event) =>
-                                updateSku(sku.key, { pdv_code: event.target.value })
+                                updateSku(sku.id, { description: event.target.value })
                               }
-                              placeholder="Nº PDV"
-                              title="Código do produto no PDV"
-                              className="h-8 border-zinc-300"
-                            />
-                            <Input
-                              value={sku.price}
-                              onChange={(event) =>
-                                updateSku(sku.key, { price: event.target.value })
-                              }
-                              placeholder="0,00"
+                              placeholder="Descrição do item"
                               className="h-8 border-zinc-300"
                             />
                           </div>
-                          <Input
-                            value={sku.description}
-                            onChange={(event) =>
-                              updateSku(sku.key, { description: event.target.value })
-                            }
-                            placeholder="Descrição do item"
-                            className="h-8 border-zinc-300"
-                          />
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              aria-label={sku.is_visible ? 'Esconder item' : 'Exibir item'}
+                              onClick={() =>
+                                updateSku(sku.id, { is_visible: !sku.is_visible })
+                              }
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                            >
+                              {sku.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="Excluir item"
+                              onClick={() => {
+                                if (sku.photo?.blob) URL.revokeObjectURL(sku.photo.preview)
+                                setSkus((prev) => prev.filter((item) => item.id !== sku.id))
+                              }}
+                              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          <button
-                            type="button"
-                            aria-label={sku.is_visible ? 'Esconder item' : 'Exibir item'}
-                            onClick={() =>
-                              updateSku(sku.key, { is_visible: !sku.is_visible })
-                            }
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                          >
-                            {sku.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Excluir item"
-                            onClick={() =>
-                              setSkus((prev) => prev.filter((item) => item.key !== sku.key))
-                            }
-                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
 
-                      <div className="mt-2 space-y-2 pl-1">
-                        {sku.optionals.map((item) => {
-                          const optionsForSlot = groups.filter(
-                            (group) =>
-                              group.id === item.option_group_id ||
-                              !sku.optionals.some(
-                                (other) =>
-                                  other.key !== item.key &&
-                                  other.option_group_id === group.id
+                        <SkuOptionals
+                          sku={sku}
+                          groups={groups}
+                          onAdd={() => addSkuOptional(sku.id)}
+                          onChoose={(optionalId, groupId) =>
+                            chooseSkuOptional(sku.id, optionalId, groupId)
+                          }
+                          onToggleVisible={(optionalId) =>
+                            setSkus((prev) =>
+                              prev.map((row) =>
+                                row.id === sku.id
+                                  ? {
+                                      ...row,
+                                      optionals: row.optionals.map((opt) =>
+                                        opt.id === optionalId
+                                          ? { ...opt, is_visible: !opt.is_visible }
+                                          : opt
+                                      ),
+                                    }
+                                  : row
                               )
-                          )
-
-                          return (
-                            <div key={item.key} className="flex w-full items-center gap-2 pl-2">
-                              <span
-                                aria-hidden
-                                className="w-4 shrink-0 text-lg leading-none text-zinc-300"
-                              >
-                                └
-                              </span>
-                              <select
-                                value={item.option_group_id}
-                                onChange={(event) =>
-                                  chooseSkuOptional(sku.key, item.key, event.target.value)
-                                }
-                                className="h-8 min-w-0 flex-1 cursor-pointer rounded-md border border-zinc-300 bg-white px-2 text-sm text-zinc-700"
-                              >
-                                <option value="">Selecione</option>
-                                {optionsForSlot.map((group) => (
-                                  <option key={group.id} value={group.id}>
-                                    {group.name}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                aria-label={
-                                  item.is_visible ? 'Esconder opção' : 'Exibir opção'
-                                }
-                                onClick={() =>
-                                  setSkus((prev) =>
-                                    prev.map((row) =>
-                                      row.key === sku.key
-                                        ? {
-                                            ...row,
-                                            optionals: row.optionals.map((opt) =>
-                                              opt.key === item.key
-                                                ? {
-                                                    ...opt,
-                                                    is_visible: !opt.is_visible,
-                                                  }
-                                                : opt
-                                            ),
-                                          }
-                                        : row
-                                    )
-                                  )
-                                }
-                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100"
-                              >
-                                {item.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                              </button>
-                              <button
-                                type="button"
-                                aria-label="Remover vínculo"
-                                onClick={() =>
-                                  setSkus((prev) =>
-                                    prev.map((row) =>
-                                      row.key === sku.key
-                                        ? {
-                                            ...row,
-                                            optionals: row.optionals.filter(
-                                              (opt) => opt.key !== item.key
-                                            ),
-                                          }
-                                        : row
-                                    )
-                                  )
-                                }
-                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                aria-label="Mais opções"
-                                onClick={() => {
-                                  if (item.option_group_id) {
-                                    setOptionEditorId(item.option_group_id)
-                                  }
-                                }}
-                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                              >
-                                <MoreVertical size={14} />
-                              </button>
-                            </div>
-                          )
-                        })}
-
-                        <button
-                          type="button"
-                          onClick={() => addSkuOptional(sku.key)}
-                          className="cursor-pointer pl-2 text-sm text-blue-600 hover:text-blue-700"
-                        >
-                          + Vincular opcional
-                        </button>
+                            )
+                          }
+                          onRemove={(optionalId) =>
+                            setSkus((prev) =>
+                              prev.map((row) =>
+                                row.id === sku.id
+                                  ? {
+                                      ...row,
+                                      optionals: row.optionals.filter(
+                                        (opt) => opt.id !== optionalId
+                                      ),
+                                    }
+                                  : row
+                              )
+                            )
+                          }
+                          onEdit={(groupId) => setOptionEditorId(groupId)}
+                          onReorder={(next) =>
+                            setSkus((prev) =>
+                              prev.map((row) =>
+                                row.id === sku.id ? { ...row, optionals: next } : row
+                              )
+                            )
+                          }
+                        />
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
 
                 <button
@@ -937,13 +1019,15 @@ export function ProdutoModal({
                     .filter((item) => item.option_group_id)
                     .map((item, index, list) => (
                     <div
-                      key={item.key}
+                      key={item.id}
+                      {...optionDrag.itemProps(item.id)}
                       className={cn(
                         'flex items-center gap-2 px-3 py-2',
-                        index < list.length - 1 && 'border-b border-zinc-100'
+                        index < list.length - 1 && 'border-b border-zinc-100',
+                        optionDrag.isDragging(item.id) && 'opacity-50'
                       )}
                     >
-                      <GripVertical size={16} className="text-zinc-300" />
+                      <ModalDragHandle drag={optionDrag} id={item.id} />
                       <p className="min-w-0 flex-1 truncate text-sm text-zinc-800">
                         {item.name}
                       </p>
@@ -953,7 +1037,7 @@ export function ProdutoModal({
                         onClick={() =>
                           setAttached((prev) =>
                             prev.map((group) =>
-                              group.key === item.key
+                              group.id === item.id
                                 ? { ...group, is_visible: !group.is_visible }
                                 : group
                             )
@@ -976,7 +1060,7 @@ export function ProdutoModal({
                         aria-label="Desvincular opção"
                         onClick={() =>
                           setAttached((prev) =>
-                            prev.filter((group) => group.key !== item.key)
+                            prev.filter((group) => group.id !== item.id)
                           )
                         }
                         className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
@@ -1041,15 +1125,151 @@ function emptySku(
   description = ''
 ): DraftSku {
   return {
-    key: crypto.randomUUID(),
+    id: crypto.randomUUID(),
     name,
     description,
     pdv_code: '',
     price: priceCents ? (priceCents / 100).toFixed(2).replace('.', ',') : '',
     is_visible: true,
     is_optional: optional,
+    linked_product_id: null,
+    photo: null,
     optionals: [],
   }
+}
+
+function ModalDragHandle({
+  drag,
+  id,
+  className,
+}: {
+  drag: DragReorder
+  id: string
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      aria-label="Arrastar para reordenar"
+      title="Arrastar para reordenar"
+      {...drag.handleProps(id)}
+      className={cn(
+        'shrink-0 text-zinc-400 transition-colors',
+        drag.enabled
+          ? 'cursor-grab hover:text-zinc-600 active:cursor-grabbing'
+          : 'cursor-not-allowed opacity-50',
+        className
+      )}
+    >
+      <GripVertical size={16} />
+    </button>
+  )
+}
+
+function SkuOptionals({
+  sku,
+  groups,
+  onAdd,
+  onChoose,
+  onToggleVisible,
+  onRemove,
+  onEdit,
+  onReorder,
+}: {
+  sku: DraftSku
+  groups: MenuOptionGroup[]
+  onAdd: () => void
+  onChoose: (optionalId: string, groupId: string) => void
+  onToggleVisible: (optionalId: string) => void
+  onRemove: (optionalId: string) => void
+  onEdit: (groupId: string) => void
+  onReorder: (next: AttachedOption[]) => void
+}) {
+  const [items, setItems] = useState(sku.optionals)
+
+  useEffect(() => {
+    setItems(sku.optionals)
+  }, [sku.optionals])
+
+  const drag = useDragReorder(setItems, {
+    onCommit: (next) => onReorder(next),
+  })
+
+  return (
+    <div className="mt-2 space-y-2 pl-1">
+      {items.map((item) => {
+        const optionsForSlot = groups.filter(
+          (group) =>
+            group.id === item.option_group_id ||
+            !items.some(
+              (other) => other.id !== item.id && other.option_group_id === group.id
+            )
+        )
+
+        return (
+          <div
+            key={item.id}
+            {...drag.itemProps(item.id)}
+            className={cn(
+              'flex w-full items-center gap-2 pl-2',
+              drag.isDragging(item.id) && 'opacity-50'
+            )}
+          >
+            <ModalDragHandle drag={drag} id={item.id} />
+            <span aria-hidden className="w-4 shrink-0 text-lg leading-none text-zinc-300">
+              └
+            </span>
+            <select
+              value={item.option_group_id}
+              onChange={(event) => onChoose(item.id, event.target.value)}
+              className="h-8 min-w-0 flex-1 cursor-pointer rounded-md border border-zinc-300 bg-white px-2 text-sm text-zinc-700"
+            >
+              <option value="">Selecione</option>
+              {optionsForSlot.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-label={item.is_visible ? 'Esconder opção' : 'Exibir opção'}
+              onClick={() => onToggleVisible(item.id)}
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100"
+            >
+              {item.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
+            </button>
+            <button
+              type="button"
+              aria-label="Remover vínculo"
+              onClick={() => onRemove(item.id)}
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
+            >
+              <Trash2 size={14} />
+            </button>
+            <button
+              type="button"
+              aria-label="Mais opções"
+              onClick={() => {
+                if (item.option_group_id) onEdit(item.option_group_id)
+              }}
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+            >
+              <MoreVertical size={14} />
+            </button>
+          </div>
+        )
+      })}
+
+      <button
+        type="button"
+        onClick={onAdd}
+        className="cursor-pointer pl-2 text-sm text-blue-600 hover:text-blue-700"
+      >
+        + Vincular opcional
+      </button>
+    </div>
+  )
 }
 
 function Field({

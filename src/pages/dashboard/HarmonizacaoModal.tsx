@@ -169,28 +169,27 @@ export function HarmonizacaoModal({
         </div>
 
         <div className="space-y-5 overflow-y-auto px-5 py-5">
-          <div className="flex gap-3 rounded-md border border-zinc-200 bg-zinc-50 p-3">
+          <div className="flex gap-4">
             {product.image_url ? (
               <img
                 src={product.image_url}
                 alt=""
-                className="h-16 w-16 shrink-0 rounded-md object-cover"
+                className="h-20 w-20 shrink-0 rounded-lg object-cover"
               />
             ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-[10px] text-zinc-500">
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-xs text-zinc-400">
                 Sem foto
               </div>
             )}
-            <div className="min-w-0 space-y-1">
-              <p className="text-xs text-zinc-500">
-                Nome <span className="font-semibold text-zinc-800">{product.name}</span>
-              </p>
-              {product.description && (
-                <p className="text-xs leading-relaxed text-zinc-500">
-                  Descrição{' '}
-                  <span className="text-zinc-700">{product.description}</span>
-                </p>
-              )}
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="grid grid-cols-[88px_1fr] items-start gap-x-3 gap-y-2">
+                <span className="text-sm font-semibold text-zinc-800">Nome</span>
+                <span className="text-sm text-zinc-700">{product.name}</span>
+                <span className="text-sm font-semibold text-zinc-800">Descrição</span>
+                <span className="text-sm leading-relaxed text-zinc-700">
+                  {product.description?.trim() || 'Sem descrição.'}
+                </span>
+              </div>
             </div>
           </div>
 
