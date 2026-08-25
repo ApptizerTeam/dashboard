@@ -61,6 +61,11 @@ export interface MenuProductSku {
   is_visible: boolean
   is_optional: boolean
   sort_order: number
+  option_groups?: Array<{
+    option_group_id: string
+    name: string
+    is_visible: boolean
+  }>
 }
 
 export type MenuOptionPriceForm = 'individual' | 'shared'
@@ -207,6 +212,7 @@ export type MenuProductPayload = {
     price_cents: number
     is_visible?: boolean
     is_optional?: boolean
+    option_groups?: Array<{ option_group_id: string; is_visible?: boolean }>
   }>
   option_groups?: Array<{ option_group_id: string; is_visible?: boolean }>
 }

@@ -52,6 +52,8 @@ interface DraftSku {
   price: string
   is_visible: boolean
   is_optional: boolean
+  /** Opcionais ligados a esta linha (SKU), separados da seção Opções do item. */
+  optionals: AttachedOption[]
 }
 
 interface DraftPhoto {
@@ -203,6 +205,12 @@ export function ProdutoModal({
             price: (sku.price_cents / 100).toFixed(2).replace('.', ','),
             is_visible: sku.is_visible,
             is_optional: sku.is_optional,
+            optionals: (sku.option_groups ?? []).map((group) => ({
+              key: `${sku.id}-${group.option_group_id}`,
+              option_group_id: group.option_group_id,
+              name: group.name,
+              is_visible: group.is_visible,
+            })),
           }))
         : [emptySku(false, product.name, product.price_cents)]
     )
@@ -288,43 +296,55 @@ export function ProdutoModal({
     setLinkOptionId('')
   }
 
-  /** Abre uma linha aninhada com select "Selecione", como no layout de referência. */
-  function addOptionalSlot() {
-    setAttached((prev) => [
-      ...prev,
-      {
-        key: crypto.randomUUID(),
-        option_group_id: '',
-        name: '',
-        is_visible: true,
-      },
-    ])
+  /** Abre uma linha aninhada sob um SKU (não mistura com a seção Opções). */
+  function addSkuOptional(skuKey: string) {
+    setSkus((prev) =>
+      prev.map((sku) =>
+        sku.key === skuKey
+          ? {
+              ...sku,
+              optionals: [
+                ...sku.optionals,
+                {
+                  key: crypto.randomUUID(),
+                  option_group_id: '',
+                  name: '',
+                  is_visible: true,
+                },
+              ],
+            }
+          : sku
+      )
+    )
   }
 
-  function chooseOptionalSlot(key: string, groupId: string) {
-    if (!groupId) {
-      setAttached((prev) =>
-        prev.map((item) =>
-          item.key === key ? { ...item, option_group_id: '', name: '' } : item
-        )
-      )
-      return
-    }
-
-    if (attached.some((item) => item.key !== key && item.option_group_id === groupId)) {
-      toast.error('Esse modelo de opção já está vinculado.')
-      return
-    }
-
+  function chooseSkuOptional(skuKey: string, optionalKey: string, groupId: string) {
     const group = groups.find((item) => item.id === groupId)
-    if (!group) return
-
-    setAttached((prev) =>
-      prev.map((item) =>
-        item.key === key
-          ? { ...item, option_group_id: group.id, name: group.name }
-          : item
-      )
+    setSkus((prev) =>
+      prev.map((sku) => {
+        if (sku.key !== skuKey) return sku
+        if (
+          groupId &&
+          sku.optionals.some(
+            (item) => item.key !== optionalKey && item.option_group_id === groupId
+          )
+        ) {
+          toast.error('Esse modelo de opção já está vinculado neste item.')
+          return sku
+        }
+        return {
+          ...sku,
+          optionals: sku.optionals.map((item) =>
+            item.key === optionalKey
+              ? {
+                  ...item,
+                  option_group_id: groupId,
+                  name: group?.name ?? '',
+                }
+              : item
+          ),
+        }
+      })
     )
   }
 
@@ -352,11 +372,15 @@ export function ProdutoModal({
         },
       ]
     })
+    setSkus((prev) =>
+      prev.map((sku) => ({
+        ...sku,
+        optionals: sku.optionals.map((item) =>
+          item.option_group_id === saved.id ? { ...item, name: saved.name } : item
+        ),
+      }))
+    )
     setOptionEditorId(false)
-  }
-
-  async function removeAttached(item: AttachedOption) {
-    setAttached((prev) => prev.filter((group) => group.key !== item.key))
   }
 
   async function save() {
@@ -369,6 +393,12 @@ export function ProdutoModal({
         price_cents: parseCents(sku.price) ?? 0,
         is_visible: sku.is_visible,
         is_optional: sku.is_optional,
+        option_groups: sku.optionals
+          .filter((item) => item.option_group_id)
+          .map((item) => ({
+            option_group_id: item.option_group_id,
+            is_visible: item.is_visible,
+          })),
       }))
 
     if (parsedSkus.length === 0) {
@@ -752,92 +782,117 @@ export function ProdutoModal({
                           </button>
                         </div>
                       </div>
+
+                      <div className="mt-2 space-y-2 pl-1">
+                        {sku.optionals.map((item) => {
+                          const optionsForSlot = groups.filter(
+                            (group) =>
+                              group.id === item.option_group_id ||
+                              !sku.optionals.some(
+                                (other) =>
+                                  other.key !== item.key &&
+                                  other.option_group_id === group.id
+                              )
+                          )
+
+                          return (
+                            <div key={item.key} className="flex w-full items-center gap-2 pl-2">
+                              <span
+                                aria-hidden
+                                className="w-4 shrink-0 text-lg leading-none text-zinc-300"
+                              >
+                                └
+                              </span>
+                              <select
+                                value={item.option_group_id}
+                                onChange={(event) =>
+                                  chooseSkuOptional(sku.key, item.key, event.target.value)
+                                }
+                                className="h-8 min-w-0 flex-1 cursor-pointer rounded-md border border-zinc-300 bg-white px-2 text-sm text-zinc-700"
+                              >
+                                <option value="">Selecione</option>
+                                {optionsForSlot.map((group) => (
+                                  <option key={group.id} value={group.id}>
+                                    {group.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                aria-label={
+                                  item.is_visible ? 'Esconder opção' : 'Exibir opção'
+                                }
+                                onClick={() =>
+                                  setSkus((prev) =>
+                                    prev.map((row) =>
+                                      row.key === sku.key
+                                        ? {
+                                            ...row,
+                                            optionals: row.optionals.map((opt) =>
+                                              opt.key === item.key
+                                                ? {
+                                                    ...opt,
+                                                    is_visible: !opt.is_visible,
+                                                  }
+                                                : opt
+                                            ),
+                                          }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100"
+                              >
+                                {item.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Remover vínculo"
+                                onClick={() =>
+                                  setSkus((prev) =>
+                                    prev.map((row) =>
+                                      row.key === sku.key
+                                        ? {
+                                            ...row,
+                                            optionals: row.optionals.filter(
+                                              (opt) => opt.key !== item.key
+                                            ),
+                                          }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Mais opções"
+                                onClick={() => {
+                                  if (item.option_group_id) {
+                                    setOptionEditorId(item.option_group_id)
+                                  }
+                                }}
+                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                              >
+                                <MoreVertical size={14} />
+                              </button>
+                            </div>
+                          )
+                        })}
+
+                        <button
+                          type="button"
+                          onClick={() => addSkuOptional(sku.key)}
+                          className="cursor-pointer pl-2 text-sm text-blue-600 hover:text-blue-700"
+                        >
+                          + Vincular opcional
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
-
-                <div className="flex flex-col items-start gap-3">
-                <button
-                  type="button"
-                  onClick={addOptionalSlot}
-                  className="cursor-pointer text-sm text-blue-600 hover:text-blue-700"
-                >
-                  + Vincular opcional
-                </button>
-
-                {attached.map((item) => {
-                  const optionsForSlot = groups.filter(
-                    (group) =>
-                      group.id === item.option_group_id ||
-                      !attached.some(
-                        (other) =>
-                          other.key !== item.key && other.option_group_id === group.id
-                      )
-                  )
-
-                  return (
-                    <div key={item.key} className="flex w-full items-center gap-2 pl-2">
-                      <span
-                        aria-hidden
-                        className="w-4 shrink-0 text-lg leading-none text-zinc-300"
-                      >
-                        └
-                      </span>
-                      <select
-                        value={item.option_group_id}
-                        onChange={(event) =>
-                          chooseOptionalSlot(item.key, event.target.value)
-                        }
-                        className="h-8 min-w-0 flex-1 cursor-pointer rounded-md border border-zinc-300 bg-white px-2 text-sm text-zinc-700"
-                      >
-                        <option value="">Selecione</option>
-                        {optionsForSlot.map((group) => (
-                          <option key={group.id} value={group.id}>
-                            {group.name}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        aria-label={item.is_visible ? 'Esconder opção' : 'Exibir opção'}
-                        onClick={() =>
-                          setAttached((prev) =>
-                            prev.map((group) =>
-                              group.key === item.key
-                                ? { ...group, is_visible: !group.is_visible }
-                                : group
-                            )
-                          )
-                        }
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100"
-                      >
-                        {item.is_visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Remover vínculo"
-                        onClick={() =>
-                          setAttached((prev) =>
-                            prev.filter((group) => group.key !== item.key)
-                          )
-                        }
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-red-600"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Mais opções"
-                        onClick={() => {
-                          if (item.option_group_id) setOptionEditorId(item.option_group_id)
-                        }}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                      >
-                        <MoreVertical size={14} />
-                      </button>
-                    </div>
-                  )
-                })}
 
                 <button
                   type="button"
@@ -847,7 +902,6 @@ export function ProdutoModal({
                   <Plus size={14} />
                   Adicionar Item
                 </button>
-                </div>
               </section>
 
               <section className="space-y-3">
@@ -994,6 +1048,7 @@ function emptySku(
     price: priceCents ? (priceCents / 100).toFixed(2).replace('.', ',') : '',
     is_visible: true,
     is_optional: optional,
+    optionals: [],
   }
 }
 
