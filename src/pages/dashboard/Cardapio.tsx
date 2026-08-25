@@ -40,6 +40,7 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
 import { ProdutoModal } from '@/pages/dashboard/ProdutoModal'
 import { ModelosOpcoesListaModal } from '@/pages/dashboard/ModelosOpcoesListaModal'
+import { HarmonizacaoModal } from '@/pages/dashboard/HarmonizacaoModal'
 import {
   CATEGORY_DESCRIPTION_MAX,
   createMenuCategory,
@@ -1807,6 +1808,7 @@ function ProdutosDoCardapio() {
   const [managingOptions, setManagingOptions] = useState(false)
   const [optionGroups, setOptionGroups] = useState<MenuOptionGroup[]>([])
   const [schedulingProduct, setSchedulingProduct] = useState<MenuProduct | null>(null)
+  const [pairingProduct, setPairingProduct] = useState<MenuProduct | null>(null)
   const [deletingProduct, setDeletingProduct] = useState<MenuProduct | null>(null)
   const [hidingProduct, setHidingProduct] = useState<MenuProduct | null>(null)
   const [visibility, setVisibility] = useState<VisibilityFilterValue>('all')
@@ -2095,6 +2097,7 @@ function ProdutosDoCardapio() {
             onEdit={() => setEditing(item)}
             onDuplicate={() => void duplicateProduct(item)}
             onSchedule={() => setSchedulingProduct(item)}
+            onPairings={() => setPairingProduct(item)}
             onToggleVisible={() => toggleProductVisible(item)}
             onToggleAvailable={() =>
               void applyProductStatus(item, { is_available: !item.is_available })
@@ -2163,6 +2166,16 @@ function ProdutosDoCardapio() {
             replaceProductSchedules(schedulingProduct.id, schedules).then(() => undefined)
           }
           onClose={() => setSchedulingProduct(null)}
+        />
+      )}
+
+      {pairingProduct && (
+        <HarmonizacaoModal
+          product={pairingProduct}
+          catalog={products}
+          categories={allCategories}
+          canManage={canManage}
+          onClose={() => setPairingProduct(null)}
         />
       )}
 
@@ -2248,6 +2261,7 @@ function ProductRow({
   onEdit,
   onDuplicate,
   onSchedule,
+  onPairings,
   onToggleVisible,
   onToggleAvailable,
   onDelete,
@@ -2259,6 +2273,7 @@ function ProductRow({
   onEdit: () => void
   onDuplicate: () => void
   onSchedule: () => void
+  onPairings: () => void
   onToggleVisible: () => void
   onToggleAvailable: () => void
   onDelete: () => void
@@ -2397,7 +2412,15 @@ function ProductRow({
                 >
                   <Clock size={14} />
                 </IconAction>
-                <IconAction label="Opções (em breve)">
+                <IconAction
+                  label={
+                    canManage
+                      ? 'Harmonização'
+                      : 'Você não tem permissão para editar'
+                  }
+                  disabled={!canManage}
+                  onClick={onPairings}
+                >
                   <Wine size={14} />
                 </IconAction>
                 <IconAction

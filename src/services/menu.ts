@@ -46,6 +46,15 @@ export interface MenuCategorySchedule {
 
 export type MenuProductSchedule = MenuCategorySchedule
 
+export interface MenuProductPairing {
+  id: string
+  paired_product_id: string
+  name: string
+  image_url: string | null
+  category_name: string | null
+  sort_order: number
+}
+
 export type MenuSpicyLevel = 'off' | 'mild' | 'medium' | 'hot'
 
 export interface MenuProductImage {
@@ -285,6 +294,26 @@ export async function replaceProductSchedules(
     { schedules }
   )
   return data.schedules
+}
+
+export async function getProductPairings(
+  productId: string
+): Promise<MenuProductPairing[]> {
+  const { data } = await api.get<{ pairings: MenuProductPairing[] }>(
+    `/restaurants/me/menu/products/${productId}/pairings`
+  )
+  return data.pairings
+}
+
+export async function replaceProductPairings(
+  productId: string,
+  pairedProductIds: string[]
+): Promise<MenuProductPairing[]> {
+  const { data } = await api.put<{ pairings: MenuProductPairing[] }>(
+    `/restaurants/me/menu/products/${productId}/pairings`,
+    { paired_product_ids: pairedProductIds }
+  )
+  return data.pairings
 }
 
 export async function uploadMenuProductImage(
