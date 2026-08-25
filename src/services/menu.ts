@@ -93,6 +93,7 @@ export interface MenuOptionGroup {
   optional_as_product?: boolean
   show_detailed?: boolean
   selected_by_default?: boolean
+  is_visible?: boolean
   items?: MenuOptionItem[]
 }
 
@@ -293,6 +294,7 @@ export type OptionGroupPayload = {
   optional_as_product?: boolean
   show_detailed?: boolean
   selected_by_default?: boolean
+  is_visible?: boolean
   items?: Array<{
     name: string
     description?: string | null
@@ -342,6 +344,15 @@ export async function uploadOptionItemImage(
     { headers: { 'Content-Type': image.type } }
   )
   return data.item
+}
+
+export async function duplicateOptionGroup(
+  groupId: string
+): Promise<MenuOptionGroup> {
+  const { data } = await api.post<{ option_group: MenuOptionGroup }>(
+    `/restaurants/me/menu/option-groups/${groupId}/duplicate`
+  )
+  return data.option_group
 }
 
 export async function deleteOptionGroup(groupId: string): Promise<void> {

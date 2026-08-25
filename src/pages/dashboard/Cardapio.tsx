@@ -39,6 +39,7 @@ import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useDragReorder, type DragReorder } from '@/hooks/useDragReorder'
 import { ProdutoModal } from '@/pages/dashboard/ProdutoModal'
+import { ModelosOpcoesListaModal } from '@/pages/dashboard/ModelosOpcoesListaModal'
 import {
   CATEGORY_DESCRIPTION_MAX,
   createMenuCategory,
@@ -58,6 +59,7 @@ import {
   type MenuHighlight,
   type MenuLanguage,
   type MenuOffer,
+  type MenuOptionGroup,
   type MenuOverview,
   type MenuProduct,
   type MenuResource,
@@ -1782,6 +1784,9 @@ function ProdutosDoCardapio() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
   const [editing, setEditing] = useState<MenuProduct | null>(null)
   const [creating, setCreating] = useState(false)
+  const [creatingCategory, setCreatingCategory] = useState(false)
+  const [managingOptions, setManagingOptions] = useState(false)
+  const [optionGroups, setOptionGroups] = useState<MenuOptionGroup[]>([])
   const [deletingProduct, setDeletingProduct] = useState<MenuProduct | null>(null)
   const [hidingProduct, setHidingProduct] = useState<MenuProduct | null>(null)
   const [visibility, setVisibility] = useState<VisibilityFilterValue>('all')
@@ -1790,7 +1795,10 @@ function ProdutosDoCardapio() {
   const drag = useMenuReorder('products', setProducts, canManage, reload)
 
   useEffect(() => {
-    if (data) setProducts(data.products)
+    if (data) {
+      setProducts(data.products)
+      setOptionGroups(data.option_groups)
+    }
   }, [data])
 
   const allCategories = useMemo(() => data?.categories ?? [], [data])
@@ -1872,6 +1880,15 @@ function ProdutosDoCardapio() {
     setCreating(false)
   }
 
+  function applyCategorySaved(saved: MenuCategory) {
+    setCreatingCategory(false)
+    setSelectedCategoryId(saved.id)
+    if (selectedMenuId && selectedMenuId !== saved.menu_id) {
+      setSelectedMenuId(saved.menu_id)
+    }
+    void reload()
+  }
+
   async function applyProductStatus(
     product: MenuProduct,
     patch: { is_visible?: boolean; is_available?: boolean }
@@ -1946,14 +1963,26 @@ function ProdutosDoCardapio() {
             disabled={!canManage}
             onClick={() => setCreating(true)}
             className={cn(
-              'inline-flex h-9 items-center gap-1 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors',
+              'inline-flex h-9 items-center gap-1.5 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors',
               canManage
                 ? 'cursor-pointer hover:bg-emerald-600'
                 : 'cursor-not-allowed opacity-60'
             )}
           >
-            <Plus size={14} />
+            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-white/80">
+              <Plus size={10} />
+            </span>
             Adicionar Novo Item
+          </button>
+          <button
+            type="button"
+            onClick={() => setManagingOptions(true)}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
+          >
+            <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-zinc-700 text-white">
+              <Plus size={10} />
+            </span>
+            Modelos de Opções
           </button>
           <VisibilityFilter
             counts={productCounts}
@@ -2006,6 +2035,22 @@ function ProdutosDoCardapio() {
             Sem categoria
           </Pill>
         )}
+        <button
+          type="button"
+          disabled={!canManage || (data?.menus.length ?? 0) === 0}
+          onClick={() => setCreatingCategory(true)}
+          className={cn(
+            'inline-flex h-8 items-center gap-1.5 rounded-full bg-blue-600 px-3 text-sm font-medium text-white transition-colors',
+            canManage && (data?.menus.length ?? 0) > 0
+              ? 'cursor-pointer hover:bg-blue-700'
+              : 'cursor-not-allowed opacity-60'
+          )}
+        >
+          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-white/80">
+            <Plus size={10} />
+          </span>
+          Adicionar Categoria
+        </button>
       </div>
 
       {/* Lista */}
@@ -2059,12 +2104,32 @@ function ProdutosDoCardapio() {
           categories={allCategories}
           printers={data?.printers ?? []}
           catalog={products}
-          optionGroups={data?.option_groups ?? []}
+          optionGroups={optionGroups}
           onClose={() => {
             setEditing(null)
             setCreating(false)
           }}
           onSaved={applyProductSaved}
+        />
+      )}
+
+      {managingOptions && (
+        <ModelosOpcoesListaModal
+          groups={optionGroups}
+          canManage={canManage}
+          onClose={() => setManagingOptions(false)}
+          onChange={setOptionGroups}
+        />
+      )}
+
+      {creatingCategory && (
+        <CategoriaModal
+          category={null}
+          defaultMenuId={selectedMenuId ?? data?.menus[0]?.id ?? ''}
+          menus={data?.menus ?? []}
+          printers={data?.printers ?? []}
+          onClose={() => setCreatingCategory(false)}
+          onSaved={applyCategorySaved}
         />
       )}
 
