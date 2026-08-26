@@ -289,7 +289,7 @@ export function ModeloOpcoesModal({
       for (let index = 0; index < draftsWithPhoto.length; index += 1) {
         const draft = draftsWithPhoto[index]!
         const match = savedItems.find(
-          (item, itemIndex) =>
+          (item) =>
             item.name === draft.name.trim() &&
             item.sort_order ===
               items.filter((row) => row.name.trim()).findIndex((row) => row.key === draft.key)
