@@ -44,6 +44,7 @@ export interface MenuCategorySchedule {
   ends_at: string
 }
 
+export type MenuSchedule = MenuCategorySchedule
 export type MenuProductSchedule = MenuCategorySchedule
 
 export interface MenuProductPairing {
@@ -465,6 +466,53 @@ export async function updateMenuLanguage(
     payload
   )
   return data.language
+}
+
+export async function createMenu(payload: {
+  name: string
+  icon: string
+  description?: string | null
+}): Promise<Menu> {
+  const { data } = await api.post<{ menu: Menu }>('/restaurants/me/menu/menus', payload)
+  return data.menu
+}
+
+export async function updateMenu(
+  menuId: string,
+  payload: {
+    name?: string
+    icon?: string
+    description?: string | null
+    is_visible?: boolean
+  }
+): Promise<Menu> {
+  const { data } = await api.patch<{ menu: Menu }>(
+    `/restaurants/me/menu/menus/${menuId}`,
+    payload
+  )
+  return data.menu
+}
+
+export async function deleteMenu(menuId: string): Promise<void> {
+  await api.delete(`/restaurants/me/menu/menus/${menuId}`)
+}
+
+export async function getMenuSchedules(menuId: string): Promise<MenuSchedule[]> {
+  const { data } = await api.get<{ schedules: MenuSchedule[] }>(
+    `/restaurants/me/menu/menus/${menuId}/schedules`
+  )
+  return data.schedules
+}
+
+export async function replaceMenuSchedules(
+  menuId: string,
+  schedules: Array<{ weekday: number; starts_at: string; ends_at: string }>
+): Promise<MenuSchedule[]> {
+  const { data } = await api.put<{ schedules: MenuSchedule[] }>(
+    `/restaurants/me/menu/menus/${menuId}/schedules`,
+    { schedules }
+  )
+  return data.schedules
 }
 
 export async function createMenuCategory(payload: {

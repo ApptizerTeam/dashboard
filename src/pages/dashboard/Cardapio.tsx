@@ -25,6 +25,15 @@ import {
   CakeSlice,
   CupSoda,
   Beer,
+  Soup,
+  Sandwich,
+  Fish,
+  Pizza,
+  Martini,
+  Cookie,
+  Croissant,
+  Coffee,
+  GlassWater,
   Minus,
   X,
   Camera,
@@ -44,17 +53,22 @@ import { ModelosOpcoesListaModal } from '@/pages/dashboard/ModelosOpcoesListaMod
 import { HarmonizacaoModal } from '@/pages/dashboard/HarmonizacaoModal'
 import {
   CATEGORY_DESCRIPTION_MAX,
+  createMenu,
   createMenuCategory,
+  deleteMenu,
   deleteMenuCategory,
   deleteMenuProduct,
   duplicateMenuProduct,
   getCategorySchedules,
   getMenuOverview,
+  getMenuSchedules,
   getProductSchedules,
   removeMenuCategoryImage,
   reorderMenuResource,
   replaceCategorySchedules,
+  replaceMenuSchedules,
   replaceProductSchedules,
+  updateMenu,
   updateMenuCategory,
   updateMenuLanguage,
   updateMenuProduct,
@@ -84,13 +98,44 @@ const SECTIONS: Record<string, string> = {
 }
 
 const MENU_ICONS: Record<string, LucideIcon> = {
-  percent: Percent,
-  star: Star,
-  utensils: UtensilsCrossed,
-  cake: CakeSlice,
-  cup: CupSoda,
   beer: Beer,
+  utensils: UtensilsCrossed,
+  star: Star,
+  soup: Soup,
+  sandwich: Sandwich,
+  percent: Percent,
+  cake: CakeSlice,
+  fish: Fish,
+  pizza: Pizza,
+  wine: Wine,
+  martini: Martini,
+  cup: CupSoda,
+  cookie: Cookie,
+  croissant: Croissant,
+  coffee: Coffee,
+  glass: GlassWater,
 }
+
+const MENU_ICON_OPTIONS = [
+  'beer',
+  'utensils',
+  'star',
+  'soup',
+  'sandwich',
+  'percent',
+  'cake',
+  'fish',
+  'pizza',
+  'wine',
+  'martini',
+  'cup',
+  'cookie',
+  'croissant',
+  'coffee',
+  'glass',
+] as const
+
+type MenuIconKey = (typeof MENU_ICON_OPTIONS)[number]
 
 const ALL_MENUS = 'Todos os Menus'
 const ALL_CATEGORIES = 'Todas as categorias'
@@ -105,6 +150,14 @@ const currency = new Intl.NumberFormat('pt-BR', {
 
 function formatPrice(cents: number): string {
   return currency.format(cents / 100)
+}
+
+/** Faixa cinza no 1º item, branco no 2º, intercalando; hover um tom mais escuro. */
+function listRowTone(index: number) {
+  return cn(
+    'transition-colors hover:bg-zinc-100',
+    index % 2 === 0 ? 'bg-zinc-50' : 'bg-white'
+  )
 }
 
 function useMenuOverview() {
@@ -236,7 +289,7 @@ function TraducoesDoCardapio() {
             {...drag.itemProps(lang.id)}
             className={cn(
               'grid grid-cols-[28px_1fr_88px_72px] items-center gap-4 px-4 py-3',
-              index % 2 === 0 ? 'bg-zinc-50' : 'bg-white',
+              listRowTone(index),
               index < languages.length - 1 && 'border-b border-zinc-100',
               drag.isDragging(lang.id) && 'opacity-50'
             )}
@@ -315,8 +368,8 @@ function OfertasDoCardapio() {
       </div>
 
       <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 sm:p-4">
-        {offers.map((item) => (
-          <OfferRow key={item.id} item={item} drag={drag} />
+        {offers.map((item, index) => (
+          <OfferRow key={item.id} item={item} drag={drag} index={index} />
         ))}
 
         {offers.length === 0 && (
@@ -339,14 +392,23 @@ function OfertasDoCardapio() {
   )
 }
 
-function OfferRow({ item, drag }: { item: MenuOffer; drag: DragReorder }) {
+function OfferRow({
+  item,
+  drag,
+  index,
+}: {
+  item: MenuOffer
+  drag: DragReorder
+  index: number
+}) {
   const [imgError, setImgError] = useState(false)
 
   return (
     <div
       {...drag.itemProps(item.id)}
       className={cn(
-        'flex items-center gap-5 rounded-lg border border-zinc-200 bg-white px-3 py-3 sm:px-4',
+        'flex items-center gap-5 rounded-lg border border-zinc-200 px-3 py-3 sm:px-4',
+        listRowTone(index),
         drag.isDragging(item.id) && 'opacity-50'
       )}
     >
@@ -426,8 +488,8 @@ function DestaquesDoCardapio() {
       </div>
 
       <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 sm:p-4">
-        {highlights.map((item) => (
-          <HighlightRow key={item.id} item={item} drag={drag} />
+        {highlights.map((item, index) => (
+          <HighlightRow key={item.id} item={item} drag={drag} index={index} />
         ))}
 
         {highlights.length === 0 && (
@@ -453,9 +515,11 @@ function DestaquesDoCardapio() {
 function HighlightRow({
   item,
   drag,
+  index,
 }: {
   item: MenuHighlight
   drag: DragReorder
+  index: number
 }) {
   const [imgError, setImgError] = useState(false)
 
@@ -463,7 +527,8 @@ function HighlightRow({
     <div
       {...drag.itemProps(item.id)}
       className={cn(
-        'flex items-center gap-4 rounded-lg border border-zinc-200 bg-white px-3 py-3 sm:px-4',
+        'flex items-center gap-4 rounded-lg border border-zinc-200 px-3 py-3 sm:px-4',
+        listRowTone(index),
         drag.isDragging(item.id) && 'opacity-50'
       )}
     >
@@ -514,12 +579,42 @@ function HighlightRow({
 function MenusDoCardapio() {
   const { data, loading, reload } = useMenuOverview()
   const [menus, setMenus] = useState<Menu[]>([])
+  const [editing, setEditing] = useState<Menu | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [scheduling, setScheduling] = useState<Menu | null>(null)
+  const [deleting, setDeleting] = useState<Menu | null>(null)
+  const [busy, setBusy] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('menus', setMenus, canManage, reload)
 
   useEffect(() => {
     if (data) setMenus(data.menus)
   }, [data])
+
+  function applySaved(saved: Menu) {
+    setMenus((prev) =>
+      prev.some((menu) => menu.id === saved.id)
+        ? prev.map((menu) => (menu.id === saved.id ? saved : menu))
+        : [...prev, saved]
+    )
+    setEditing(null)
+    setCreating(false)
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return
+    setBusy(true)
+    try {
+      await deleteMenu(deleting.id)
+      setMenus((prev) => prev.filter((menu) => menu.id !== deleting.id))
+      toast.success('Menu excluído.')
+      setDeleting(null)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível excluir o menu.'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   if (loading) return <SectionLoading />
 
@@ -529,7 +624,14 @@ function MenusDoCardapio() {
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Menus</h1>
         <button
           type="button"
-          className="inline-flex h-9 cursor-pointer items-center gap-1 self-start rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600 sm:self-auto"
+          disabled={!canManage}
+          onClick={() => setCreating(true)}
+          className={cn(
+            'inline-flex h-9 items-center gap-1 self-start rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors sm:self-auto',
+            canManage
+              ? 'cursor-pointer hover:bg-emerald-600'
+              : 'cursor-not-allowed opacity-60'
+          )}
         >
           <Plus size={14} />
           Adicionar Novo Menu
@@ -544,7 +646,8 @@ function MenusDoCardapio() {
               key={menu.id}
               {...drag.itemProps(menu.id)}
               className={cn(
-                'flex items-center gap-5 bg-white px-4 py-3',
+                'flex items-center gap-5 px-4 py-3',
+                listRowTone(index),
                 index < menus.length - 1 && 'border-b border-zinc-100',
                 drag.isDragging(menu.id) && 'opacity-50'
               )}
@@ -567,16 +670,38 @@ function MenusDoCardapio() {
               <div className="flex w-[148px] shrink-0 items-center justify-end gap-2">
                 <VisibilityBadge visible={menu.is_visible} />
                 <div className="flex w-[84px] items-center justify-end gap-1">
-                  <IconAction label="Editar">
+                  <IconAction
+                    label={
+                      canManage ? 'Editar menu' : 'Você não tem permissão para editar'
+                    }
+                    disabled={!canManage}
+                    onClick={() => setEditing(menu)}
+                  >
                     <Pencil size={14} />
                   </IconAction>
-                  <IconAction label="Agendamento">
+                  <IconAction
+                    label={
+                      canManage
+                        ? 'Horários ativos'
+                        : 'Você não tem permissão para alterar horários'
+                    }
+                    disabled={!canManage}
+                    onClick={() => setScheduling(menu)}
+                  >
                     <Clock size={14} />
                   </IconAction>
                   {menu.is_system ? (
                     <span className="inline-flex h-7 w-7" aria-hidden />
                   ) : (
-                    <IconAction label="Excluir">
+                    <IconAction
+                      label={
+                        canManage
+                          ? 'Excluir menu'
+                          : 'Você não tem permissão para excluir'
+                      }
+                      disabled={!canManage}
+                      onClick={() => setDeleting(menu)}
+                    >
                       <Trash2 size={14} />
                     </IconAction>
                   )}
@@ -591,14 +716,191 @@ function MenusDoCardapio() {
 
       <button
         type="button"
-        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+        disabled={!canManage}
+        onClick={() => setCreating(true)}
+        className={cn(
+          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors',
+          canManage
+            ? 'cursor-pointer hover:bg-emerald-600'
+            : 'cursor-not-allowed opacity-60'
+        )}
       >
         <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/70">
           <Plus size={12} />
         </span>
         Adicionar Novo Menu
       </button>
+
+      {(editing || creating) && (
+        <MenuModal
+          menu={editing}
+          onClose={() => {
+            setEditing(null)
+            setCreating(false)
+          }}
+          onSaved={applySaved}
+        />
+      )}
+
+      {scheduling && (
+        <AgendamentoHorariosModal
+          title="Horários ativos do menu"
+          entityId={scheduling.id}
+          load={() => getMenuSchedules(scheduling.id)}
+          save={(schedules) =>
+            replaceMenuSchedules(scheduling.id, schedules).then(() => undefined)
+          }
+          onClose={() => setScheduling(null)}
+        />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          busy={busy}
+          confirmLabel="EXCLUIR"
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => void confirmDelete()}
+          message={
+            <>
+              <p>
+                O menu <strong>{deleting.name}</strong> será excluído.
+              </p>
+              <p>
+                As categorias desse menu também serão removidas. Os produtos
+                ficarão sem categoria.
+              </p>
+              <p>Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
     </div>
+  )
+}
+
+function MenuModal({
+  menu,
+  onClose,
+  onSaved,
+}: {
+  menu: Menu | null
+  onClose: () => void
+  onSaved: (menu: Menu) => void
+}) {
+  const [name, setName] = useState(menu?.name ?? '')
+  const [icon, setIcon] = useState<MenuIconKey>(
+    (MENU_ICON_OPTIONS.includes(menu?.icon as MenuIconKey)
+      ? menu!.icon
+      : 'utensils') as MenuIconKey
+  )
+  const [saving, setSaving] = useState(false)
+  const canSubmit = name.trim().length > 0 && !saving
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  async function save() {
+    setSaving(true)
+    try {
+      const payload = { name: name.trim(), icon }
+      const saved = menu
+        ? await updateMenu(menu.id, payload)
+        : await createMenu(payload)
+      toast.success(menu ? 'Menu atualizado.' : 'Menu criado.')
+      onSaved(saved)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível salvar o menu.'))
+      setSaving(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="menu-modal-title"
+        className="relative z-10 w-full max-w-[480px] overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="border-b border-zinc-200 px-6 py-4">
+          <h2 id="menu-modal-title" className="text-lg font-semibold text-zinc-800">
+            Menu
+          </h2>
+        </div>
+
+        <div className="space-y-5 px-6 py-5">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-zinc-700">Nome:</span>
+            <Input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={80}
+              autoFocus
+              className="h-10 border-zinc-300"
+            />
+          </label>
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-zinc-700">Selecione o ícone:</p>
+            <div className="rounded-md border border-zinc-200 bg-zinc-50 p-3">
+              <div className="grid grid-cols-5 gap-2 sm:grid-cols-8">
+                {MENU_ICON_OPTIONS.map((key) => {
+                  const Icon = MENU_ICONS[key]
+                  const selected = icon === key
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-label={`Ícone ${key}`}
+                      aria-pressed={selected}
+                      onClick={() => setIcon(key)}
+                      className={cn(
+                        'inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition-colors',
+                        selected
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-zinc-700 text-white hover:bg-zinc-600'
+                      )}
+                    >
+                      <Icon size={16} />
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 px-6 py-4">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            className="cursor-pointer uppercase"
+          >
+            Fechar
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => void save()}
+            className="cursor-pointer bg-blue-600 uppercase hover:bg-blue-700"
+          >
+            {saving ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
   )
 }
 
@@ -771,7 +1073,7 @@ function CategoriasDoCardapio() {
             {...drag.itemProps(category.id)}
             className={cn(
               'flex items-center gap-3 px-4 py-3',
-              index % 2 === 1 ? 'bg-zinc-50' : 'bg-white',
+              listRowTone(index),
               index < filtered.length - 1 && 'border-b border-zinc-100',
               drag.isDragging(category.id) && 'opacity-50'
             )}
@@ -2091,10 +2393,11 @@ function ProdutosDoCardapio() {
 
       {/* Lista */}
       <div className="space-y-3">
-        {filtered.map((item) => (
+        {filtered.map((item, index) => (
           <ProductRow
             key={item.id}
             item={item}
+            index={index}
             drag={drag}
             canManage={canManage}
             onToggleRecommend={() => void toggleRecommend(item)}
@@ -2354,6 +2657,7 @@ function ProductListThumb({
 
 function ProductRow({
   item,
+  index,
   drag,
   canManage,
   onToggleRecommend,
@@ -2367,6 +2671,7 @@ function ProductRow({
   onDelete,
 }: {
   item: MenuProduct
+  index: number
   drag: DragReorder
   canManage: boolean
   onToggleRecommend: () => void
@@ -2383,7 +2688,8 @@ function ProductRow({
     <div
       {...drag.itemProps(item.id)}
       className={cn(
-        'rounded-lg border border-zinc-200 bg-zinc-50/80 p-3 sm:p-4',
+        'rounded-lg border border-zinc-200 p-3 sm:p-4',
+        listRowTone(index),
         drag.isDragging(item.id) && 'opacity-50'
       )}
     >
