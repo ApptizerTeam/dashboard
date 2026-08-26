@@ -25,6 +25,7 @@ import {
   createMenuProduct,
   getMenuProduct,
   removeMenuProductImage,
+  reorderMenuProductImages,
   updateMenuProduct,
   uploadMenuProductImage,
   uploadMenuProductSkuImage,
@@ -65,7 +66,7 @@ interface DraftSku {
 }
 
 interface DraftPhoto {
-  key: string
+  id: string
   preview: string
   blob?: Blob
   existing?: MenuProductImage
@@ -138,6 +139,7 @@ export function ProdutoModal({
 
   const skuDrag = useDragReorder(setSkus)
   const optionDrag = useDragReorder(setAttached)
+  const photoDrag = useDragReorder(setPhotos, { axis: 'x' })
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
@@ -202,7 +204,7 @@ export function ProdutoModal({
     setSpicy(product.spicy_level ?? 'off')
     setPhotos(
       (product.images ?? []).map((image) => ({
-        key: image.id,
+        id: image.id,
         preview: image.image_url,
         existing: image,
       }))
@@ -269,7 +271,7 @@ export function ProdutoModal({
       const blob = await prepareImageUpload(file)
       setPhotos((prev) => [
         ...prev,
-        { key: crypto.randomUUID(), blob, preview: URL.createObjectURL(blob) },
+        { id: crypto.randomUUID(), blob, preview: URL.createObjectURL(blob) },
       ])
     } catch (error) {
       toast.error(
@@ -279,7 +281,7 @@ export function ProdutoModal({
   }
 
   function removePhoto(photo: DraftPhoto) {
-    setPhotos((prev) => prev.filter((item) => item.key !== photo.key))
+    setPhotos((prev) => prev.filter((item) => item.id !== photo.id))
     if (photo.existing) {
       setRemovedImageIds((prev) => [...prev, photo.existing!.id])
     }
@@ -511,8 +513,25 @@ export function ProdutoModal({
       for (const imageId of removedImageIds) {
         saved = await removeMenuProductImage(saved.id, imageId)
       }
+
+      const orderedImageIds: string[] = []
       for (const photo of photos) {
-        if (photo.blob) saved = await uploadMenuProductImage(saved.id, photo.blob)
+        if (photo.existing) {
+          if (!removedImageIds.includes(photo.existing.id)) {
+            orderedImageIds.push(photo.existing.id)
+          }
+          continue
+        }
+        if (!photo.blob) continue
+
+        const beforeIds = new Set((saved.images ?? []).map((image) => image.id))
+        saved = await uploadMenuProductImage(saved.id, photo.blob)
+        const added = (saved.images ?? []).find((image) => !beforeIds.has(image.id))
+        if (added) orderedImageIds.push(added.id)
+      }
+
+      if (orderedImageIds.length > 0) {
+        saved = await reorderMenuProductImages(saved.id, orderedImageIds)
       }
 
       const savedSkus = [...(saved.skus ?? [])].sort(
@@ -567,7 +586,7 @@ export function ProdutoModal({
             <div className="space-y-4 border-b border-zinc-200 px-5 py-4 lg:border-r lg:border-b-0">
               <Field
                 label="Fotos"
-                hint="A primeira foto aparece na listagem. Use imagens quadradas; elas são reduzidas antes do envio."
+                hint="A primeira foto aparece na listagem. Arraste para reordenar. Use imagens quadradas; elas são reduzidas antes do envio."
               >
                 <input
                   ref={fileInput}
@@ -577,12 +596,30 @@ export function ProdutoModal({
                   className="hidden"
                 />
                 <div className="flex flex-wrap gap-2">
-                  {photos.map((photo) => (
-                    <div key={photo.key} className="relative h-[72px] w-[72px]">
+                  {photos.map((photo, index) => (
+                    <div
+                      key={photo.id}
+                      {...photoDrag.itemProps(photo.id)}
+                      className={cn(
+                        'relative h-[72px] w-[72px]',
+                        photoDrag.isDragging(photo.id) && 'opacity-50'
+                      )}
+                    >
                       <img
                         src={photo.preview}
                         alt=""
                         className="h-full w-full rounded-md border border-zinc-200 object-cover"
+                      />
+                      {index === 0 && (
+                        <span className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-md bg-black/55 py-0.5 text-center text-[9px] font-semibold tracking-wide text-white uppercase">
+                          Capa
+                        </span>
+                      )}
+                      <ModalDragHandle
+                        drag={photoDrag}
+                        id={photo.id}
+                        size={12}
+                        className="absolute top-0.5 left-0.5 rounded bg-black/45 p-0.5 text-white hover:text-white"
                       />
                       <button
                         type="button"
@@ -899,6 +936,17 @@ export function ProdutoModal({
                               placeholder="Descrição do item"
                               className="h-8 border-zinc-300"
                             />
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-zinc-600">
+                              <input
+                                type="checkbox"
+                                checked={sku.is_optional}
+                                onChange={(event) =>
+                                  updateSku(sku.id, { is_optional: event.target.checked })
+                                }
+                                className="h-3.5 w-3.5 cursor-pointer rounded border-zinc-300"
+                              />
+                              Item opcional
+                            </label>
                           </div>
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
@@ -1142,10 +1190,12 @@ function ModalDragHandle({
   drag,
   id,
   className,
+  size = 16,
 }: {
   drag: DragReorder
   id: string
   className?: string
+  size?: number
 }) {
   return (
     <button
@@ -1161,7 +1211,7 @@ function ModalDragHandle({
         className
       )}
     >
-      <GripVertical size={16} />
+      <GripVertical size={size} />
     </button>
   )
 }

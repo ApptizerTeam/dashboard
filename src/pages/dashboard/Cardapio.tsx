@@ -27,6 +27,7 @@ import {
   Beer,
   Minus,
   X,
+  Camera,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -58,6 +59,9 @@ import {
   updateMenuLanguage,
   updateMenuProduct,
   uploadMenuCategoryImage,
+  uploadMenuProductImage,
+  getMenuProduct,
+  removeMenuProductImage,
   type Menu,
   type MenuCategory,
   type MenuHighlight,
@@ -2095,6 +2099,11 @@ function ProdutosDoCardapio() {
             canManage={canManage}
             onToggleRecommend={() => void toggleRecommend(item)}
             onEdit={() => setEditing(item)}
+            onImageUpdated={(saved) =>
+              setProducts((prev) =>
+                prev.map((product) => (product.id === saved.id ? saved : product))
+              )
+            }
             onDuplicate={() => void duplicateProduct(item)}
             onSchedule={() => setSchedulingProduct(item)}
             onPairings={() => setPairingProduct(item)}
@@ -2253,12 +2262,103 @@ function Pill({
   )
 }
 
+function ProductListThumb({
+  item,
+  canManage,
+  onUpdated,
+}: {
+  item: MenuProduct
+  canManage: boolean
+  onUpdated: (product: MenuProduct) => void
+}) {
+  const [imgError, setImgError] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const hasPhoto = Boolean(item.image_url) && !imgError
+
+  useEffect(() => {
+    setImgError(false)
+  }, [item.image_url])
+
+  async function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setUploading(true)
+    try {
+      const blob = await prepareImageUpload(file)
+      const detail = await getMenuProduct(item.id)
+      const previousIds = (detail.images ?? []).map((image) => image.id)
+      let saved = await uploadMenuProductImage(item.id, blob)
+      // Remove fotos antigas para a nova virar capa (API de reorder ainda
+      // não está no Render; a listagem troca só a foto principal).
+      for (const imageId of previousIds) {
+        saved = await removeMenuProductImage(item.id, imageId)
+      }
+      onUpdated(saved)
+      toast.success('Foto atualizada.')
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError
+          ? error.message
+          : getApiErrorMessage(error, 'Não foi possível atualizar a foto.')
+      )
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  return (
+    <div className="relative h-16 w-16 shrink-0 sm:h-20 sm:w-20">
+      <input
+        ref={fileInput}
+        type="file"
+        accept={ACCEPTED_IMAGE_TYPES}
+        className="hidden"
+        onChange={(event) => void pickPhoto(event)}
+      />
+      {hasPhoto ? (
+        <img
+          src={item.image_url!}
+          alt={item.name}
+          draggable={false}
+          onError={() => setImgError(true)}
+          className="h-full w-full rounded-md object-cover"
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center rounded-md bg-zinc-200 text-xs text-zinc-500">
+          Sem foto
+        </div>
+      )}
+      {canManage && (
+        <button
+          type="button"
+          disabled={uploading}
+          aria-label={hasPhoto ? 'Editar foto' : 'Adicionar foto'}
+          onClick={() => fileInput.current?.click()}
+          className={cn(
+            'absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md bg-zinc-900/55 text-white opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100',
+            uploading && 'pointer-events-none opacity-100'
+          )}
+        >
+          <Camera size={18} strokeWidth={1.75} />
+          <span className="text-[9px] font-bold tracking-wide uppercase">
+            {uploading ? 'Enviando…' : 'Editar foto'}
+          </span>
+        </button>
+      )}
+    </div>
+  )
+}
+
 function ProductRow({
   item,
   drag,
   canManage,
   onToggleRecommend,
   onEdit,
+  onImageUpdated,
   onDuplicate,
   onSchedule,
   onPairings,
@@ -2271,6 +2371,7 @@ function ProductRow({
   canManage: boolean
   onToggleRecommend: () => void
   onEdit: () => void
+  onImageUpdated: (product: MenuProduct) => void
   onDuplicate: () => void
   onSchedule: () => void
   onPairings: () => void
@@ -2278,8 +2379,6 @@ function ProductRow({
   onToggleAvailable: () => void
   onDelete: () => void
 }) {
-  const [imgError, setImgError] = useState(false)
-
   return (
     <div
       {...drag.itemProps(item.id)}
@@ -2289,41 +2388,33 @@ function ProductRow({
       )}
     >
       <div className="flex gap-3">
-        <DragHandle drag={drag} id={item.id} className="mt-1" />
+        <DragHandle drag={drag} id={item.id} className="self-center" />
 
-        {!item.image_url || imgError ? (
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-xs text-zinc-500 sm:h-20 sm:w-20">
-            Sem foto
-          </div>
-        ) : (
-          <img
-            src={item.image_url}
-            alt={item.name}
-            draggable={false}
-            onError={() => setImgError(true)}
-            className="h-16 w-16 shrink-0 rounded-md object-cover sm:h-20 sm:w-20"
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <ProductListThumb
+            item={item}
+            canManage={canManage}
+            onUpdated={onImageUpdated}
           />
-        )}
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-col gap-3 lg:flex-row lg:justify-between">
-            <div className="min-w-0 space-y-1">
-              <p className="font-semibold text-zinc-900">{item.name}</p>
-              {item.description && (
-                <p className="text-sm text-zinc-500">{item.description}</p>
-              )}
-              {item.modifiers.length > 0 && (
-                <div className="space-y-0.5 pt-1">
-                  {item.modifiers.map((modifier) => (
-                    <p key={modifier} className="text-sm text-zinc-400">
-                      {modifier}
-                    </p>
-                  ))}
-                </div>
-              )}
-            </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-semibold text-zinc-900">{item.name}</p>
+            {item.description && (
+              <p className="text-sm text-zinc-500">{item.description}</p>
+            )}
+            {item.modifiers.length > 0 && (
+              <div className="space-y-0.5 pt-1">
+                {item.modifiers.map((modifier) => (
+                  <p key={modifier} className="text-sm text-zinc-400">
+                    {modifier}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
 
-            <div className="flex shrink-0 flex-col items-start gap-2 lg:items-end">
+        <div className="flex shrink-0 flex-col items-start gap-2 self-center lg:items-end">
               <span className="text-sm font-semibold text-zinc-800">
                 {formatPrice(item.price_cents)}
               </span>
@@ -2433,8 +2524,6 @@ function ProductRow({
                   <Trash2 size={14} />
                 </IconAction>
               </div>
-            </div>
-          </div>
         </div>
       </div>
     </div>

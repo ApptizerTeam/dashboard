@@ -53,9 +53,13 @@ function place<T extends Identifiable>(
  */
 export function useDragReorder<T extends Identifiable>(
   setItems: Dispatch<SetStateAction<T[]>>,
-  options: { enabled?: boolean; onCommit?: (items: T[]) => void } = {}
+  options: {
+    enabled?: boolean
+    onCommit?: (items: T[]) => void
+    axis?: 'x' | 'y'
+  } = {}
 ): DragReorder {
-  const { enabled = true, onCommit } = options
+  const { enabled = true, onCommit, axis = 'y' } = options
 
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [armedId, setArmedId] = useState<string | null>(null)
@@ -95,7 +99,10 @@ export function useDragReorder<T extends Identifiable>(
         if (draggingId === id) return
 
         const rect = event.currentTarget.getBoundingClientRect()
-        const after = event.clientY - rect.top > rect.height / 2
+        const after =
+          axis === 'x'
+            ? event.clientX - rect.left > rect.width / 2
+            : event.clientY - rect.top > rect.height / 2
         setItems((prev) => {
           const next = place(prev, draggingId, id, after)
           if (next !== prev) latest.current = next
@@ -108,7 +115,7 @@ export function useDragReorder<T extends Identifiable>(
       },
       onDragEnd: finish,
     }),
-    [armedId, draggingId, enabled, finish, setItems]
+    [armedId, axis, draggingId, enabled, finish, setItems]
   )
 
   const isDragging = useCallback((id: string) => draggingId === id, [draggingId])

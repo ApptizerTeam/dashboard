@@ -366,6 +366,17 @@ export async function removeMenuProductImage(
   return data.product
 }
 
+export async function reorderMenuProductImages(
+  productId: string,
+  ids: string[]
+): Promise<MenuProduct> {
+  const { data } = await api.put<{ product: MenuProduct }>(
+    `/restaurants/me/menu/products/${productId}/images/reorder`,
+    { ids }
+  )
+  return data.product
+}
+
 export async function deleteMenuProduct(productId: string): Promise<void> {
   await api.delete(`/restaurants/me/menu/products/${productId}`)
 }
