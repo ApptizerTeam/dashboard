@@ -1,14 +1,14 @@
 import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Store,
   Users,
   CircleDollarSign,
   Save,
-  Ticket,
-  ArrowUpRight,
   LogOut,
   User as UserIcon,
 } from 'lucide-react'
+import { useSalonEditOptional } from '@/contexts/SalonEditContext'
 
 interface UserMenuProps {
   open: boolean
@@ -20,11 +20,10 @@ interface UserMenuProps {
 }
 
 const MENU_ITEMS = [
-  { icon: Store, label: 'Detalhes da loja' },
-  { icon: Users, label: 'Equipe' },
-  { icon: CircleDollarSign, label: 'Detalhes do plano' },
-  { icon: Save, label: 'Histórico de alterações' },
-  { icon: Ticket, label: 'Programa de indicação' },
+  { icon: Store, label: 'Detalhes da loja', to: '/dashboard/loja/sobre' },
+  { icon: Users, label: 'Equipe', to: '/dashboard/loja/equipe' },
+  { icon: CircleDollarSign, label: 'Detalhes do plano', to: '/dashboard/loja/planos' },
+  { icon: Save, label: 'Histórico de alterações', to: '/dashboard/loja/historico' },
 ]
 
 export function UserMenu({
@@ -36,6 +35,17 @@ export function UserMenu({
   onLogout,
 }: UserMenuProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const navigate = useNavigate()
+  const salonEdit = useSalonEditOptional()
+
+  function go(to: string) {
+    onClose()
+    if (salonEdit?.dirty) {
+      salonEdit.requestNavigation(to)
+      return
+    }
+    navigate(to)
+  }
 
   useEffect(() => {
     if (!open) return
@@ -65,13 +75,14 @@ export function UserMenu({
     >
       {/* Perfil */}
       <div className="border-b border-zinc-100 px-4 py-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-zinc-200">
-          <UserIcon size={24} className="text-zinc-400" />
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FFF6EC]">
+          <UserIcon size={24} className="text-[#F15924]" />
         </div>
         <p className="mt-2 text-base font-semibold text-zinc-800">{name}</p>
         <button
           type="button"
-          className="text-sm text-blue-600 underline transition-colors hover:text-blue-700"
+          onClick={() => go('/dashboard/perfil')}
+          className="cursor-pointer text-sm text-[#E94B3C] underline transition-colors hover:text-[#D03F32]"
         >
           Editar perfil
         </button>
@@ -87,27 +98,18 @@ export function UserMenu({
 
       {/* Ações */}
       <div className="border-b border-zinc-100 py-1">
-        {MENU_ITEMS.map(({ icon: Icon, label }) => (
+        {MENU_ITEMS.map(({ icon: Icon, label, to }) => (
           <button
             key={label}
             type="button"
             role="menuitem"
-            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
+            onClick={() => go(to)}
+            className="group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
           >
-            <Icon size={18} className="shrink-0 text-zinc-500" />
+            <Icon size={18} className="shrink-0 text-zinc-500 group-hover:text-[#F15924]" />
             {label}
           </button>
         ))}
-
-        <div className="px-3 py-2">
-          <button
-            type="button"
-            className="flex w-full items-center justify-center gap-2 rounded-md bg-orange-600 px-3 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-orange-700"
-          >
-            Indique &amp; Ganhe
-            <ArrowUpRight size={16} />
-          </button>
-        </div>
       </div>
 
       {/* Rodapé */}
@@ -115,14 +117,14 @@ export function UserMenu({
         <button
           type="button"
           role="menuitem"
-          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
+          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
         >
           Suporte
         </button>
         <button
           type="button"
           role="menuitem"
-          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
+          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
         >
           Termos de uso e serviço
         </button>
@@ -130,7 +132,7 @@ export function UserMenu({
           type="button"
           role="menuitem"
           onClick={onLogout}
-          className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-red-600 transition-colors hover:bg-red-50"
+          className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-[#E94B3C] transition-colors hover:bg-[#FFF6EC]"
         >
           <LogOut size={18} className="shrink-0" />
           Sair

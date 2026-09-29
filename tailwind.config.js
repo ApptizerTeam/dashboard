@@ -7,6 +7,9 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
@@ -46,6 +49,32 @@ export default {
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
+        indigo: {
+          50: '#FFF6EC',
+          100: '#FFE8D4',
+          200: '#FFD0B0',
+          300: '#FFB07A',
+          400: '#FF8A3C',
+          500: '#F15924',
+          600: '#E94B3C',
+          700: '#D03F32',
+          800: '#A83228',
+          900: '#252525',
+          950: '#1A1A1A',
+        },
+        violet: {
+          50: '#FFF6EC',
+          100: '#FFF1D6',
+          200: '#FFE4A8',
+          300: '#FFC757',
+          400: '#FF8A3C',
+          500: '#F15924',
+          600: '#E94B3C',
+          700: '#D03F32',
+          800: '#A83228',
+          900: '#252525',
+          950: '#1A1A1A',
+        },
         chart: {
           1: 'hsl(var(--chart-1))',
           2: 'hsl(var(--chart-2))',

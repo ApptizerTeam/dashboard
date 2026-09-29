@@ -11,6 +11,10 @@ export interface User {
   restaurant_id: string | null
   email?: string
   name?: string
+  real_role?: 'superadmin' | 'admin' | 'gerente' | 'operador'
+  acting_as_restaurant_id?: string | null
+  impersonation_session_id?: string | null
+  impersonating?: boolean
 }
 
 export interface LoginResponse {

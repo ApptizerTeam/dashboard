@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import axios from 'axios'
 import { useAuth } from '@/hooks/useAuth'
+import { getHomePath } from '@/lib/homePath'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -50,9 +51,9 @@ export default function Onboarding() {
 
     setIsLoading(true)
     try {
-      await acceptInvite(token!, email, password)
+      const nextUser = await acceptInvite(token!, email, password)
       toast.success('Conta criada com sucesso.')
-      navigate('/dashboard', { replace: true })
+      navigate(getHomePath(nextUser), { replace: true })
     } catch (err) {
       toast.error(getApiError(err))
     } finally {

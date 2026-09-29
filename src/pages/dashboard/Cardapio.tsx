@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type Dispatch,
   type SetStateAction,
 } from 'react'
@@ -37,6 +38,9 @@ import {
   Minus,
   X,
   Camera,
+  CircleHelp,
+  Search,
+  ChevronDown,
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -55,24 +59,38 @@ import {
   CATEGORY_DESCRIPTION_MAX,
   createMenu,
   createMenuCategory,
+  createMenuHighlight,
+  createMenuOffer,
   deleteMenu,
   deleteMenuCategory,
+  deleteMenuHighlight,
+  deleteMenuOffer,
   deleteMenuProduct,
   duplicateMenuProduct,
   getCategorySchedules,
+  getHighlightSchedules,
+  getOfferSchedules,
   getMenuOverview,
   getMenuSchedules,
   getProductSchedules,
   removeMenuCategoryImage,
+  removeMenuHighlightImage,
+  removeMenuOfferImage,
   reorderMenuResource,
   replaceCategorySchedules,
+  replaceHighlightSchedules,
+  replaceOfferSchedules,
   replaceMenuSchedules,
   replaceProductSchedules,
   updateMenu,
   updateMenuCategory,
+  updateMenuHighlight,
+  updateMenuOffer,
   updateMenuLanguage,
   updateMenuProduct,
   uploadMenuCategoryImage,
+  uploadMenuHighlightImage,
+  uploadMenuOfferImage,
   uploadMenuProductImage,
   getMenuProduct,
   removeMenuProductImage,
@@ -301,7 +319,7 @@ function TraducoesDoCardapio() {
             ) : (
               <button
                 type="button"
-                className="cursor-pointer justify-self-start text-left text-sm text-blue-600 transition-colors hover:text-blue-700"
+                className="cursor-pointer justify-self-start text-left text-sm text-[#E94B3C] transition-colors hover:text-[#D03F32]"
               >
                 {lang.name}
               </button>
@@ -321,7 +339,7 @@ function TraducoesDoCardapio() {
               className={cn(
                 'relative h-5 w-9 justify-self-end rounded-full transition-colors',
                 canManage ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
-                lang.is_enabled ? 'bg-emerald-500' : 'bg-zinc-300'
+                lang.is_enabled ? 'bg-[#E94B3C]' : 'bg-zinc-300'
               )}
             >
               <span
@@ -345,6 +363,13 @@ function TraducoesDoCardapio() {
 function OfertasDoCardapio() {
   const { data, loading, reload } = useMenuOverview()
   const [offers, setOffers] = useState<MenuOffer[]>([])
+  const [editing, setEditing] = useState<MenuOffer | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [scheduling, setScheduling] = useState<MenuOffer | null>(null)
+  const [deleting, setDeleting] = useState<MenuOffer | null>(null)
+  const [hiding, setHiding] = useState<MenuOffer | null>(null)
+  const [visibility, setVisibility] = useState<VisibilityFilterValue>('all')
+  const [busy, setBusy] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('offers', setOffers, canManage, reload)
 
@@ -352,42 +377,214 @@ function OfertasDoCardapio() {
     if (data) setOffers(data.offers)
   }, [data])
 
+  const counts = useMemo(
+    () => ({
+      total: offers.length,
+      visible: offers.filter((item) => item.is_visible).length,
+      invisible: offers.filter((item) => !item.is_visible).length,
+    }),
+    [offers]
+  )
+
+  const filtered = useMemo(
+    () =>
+      offers.filter((item) => {
+        if (visibility === 'visible') return item.is_visible
+        if (visibility === 'invisible') return !item.is_visible
+        return true
+      }),
+    [offers, visibility]
+  )
+
+  function applySaved(saved: MenuOffer) {
+    setOffers((prev) =>
+      prev.some((item) => item.id === saved.id)
+        ? prev.map((item) => (item.id === saved.id ? saved : item))
+        : [...prev, saved]
+    )
+    setEditing(null)
+    setCreating(false)
+  }
+
+  async function applyVisibility(item: MenuOffer, is_visible: boolean) {
+    setOffers((prev) =>
+      prev.map((row) => (row.id === item.id ? { ...row, is_visible } : row))
+    )
+    try {
+      const saved = await updateMenuOffer(item.id, { is_visible })
+      setOffers((prev) =>
+        prev.map((row) => (row.id === saved.id ? saved : row))
+      )
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar a oferta.'))
+      void reload()
+    }
+  }
+
+  function toggleVisible(item: MenuOffer) {
+    if (item.is_visible) {
+      setHiding(item)
+      return
+    }
+    void applyVisibility(item, true)
+  }
+
+  async function confirmHide() {
+    if (!hiding) return
+    setBusy(true)
+    await applyVisibility(hiding, false)
+    setBusy(false)
+    setHiding(null)
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return
+    setBusy(true)
+    try {
+      await deleteMenuOffer(deleting.id)
+      setOffers((prev) => prev.filter((item) => item.id !== deleting.id))
+      toast.success('Oferta excluída.')
+      setDeleting(null)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível excluir a oferta.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (loading) return <SectionLoading />
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Ofertas</h1>
-        <button
-          type="button"
-          className="inline-flex h-9 cursor-pointer items-center gap-1 self-start rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600 sm:self-auto"
-        >
-          <Plus size={14} />
-          Adicionar Nova Oferta
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={!canManage}
+            onClick={() => setCreating(true)}
+            className={cn(
+              'inline-flex h-9 items-center gap-1 rounded-md bg-[#E94B3C] px-3 text-sm font-medium text-white transition-colors',
+              canManage
+                ? 'cursor-pointer hover:bg-[#D03F32]'
+                : 'cursor-not-allowed opacity-60'
+            )}
+          >
+            <Plus size={14} />
+            Adicionar Nova Oferta
+          </button>
+          <VisibilityFilter
+            counts={counts}
+            value={visibility}
+            onApply={setVisibility}
+          />
+        </div>
       </div>
 
       <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 sm:p-4">
-        {offers.map((item, index) => (
-          <OfferRow key={item.id} item={item} drag={drag} index={index} />
+        {filtered.map((item, index) => (
+          <OfferRow
+            key={item.id}
+            item={item}
+            drag={drag}
+            index={index}
+            canManage={canManage}
+            onEdit={() => setEditing(item)}
+            onSchedule={() => setScheduling(item)}
+            onDelete={() => setDeleting(item)}
+            onToggleVisible={() => toggleVisible(item)}
+          />
         ))}
 
-        {offers.length === 0 && (
+        {filtered.length === 0 && (
           <div className="rounded-lg border border-zinc-200 bg-white px-6 py-12 text-center text-sm text-zinc-400">
-            Nenhuma oferta cadastrada.
+            Nenhuma oferta encontrada para este filtro.
           </div>
         )}
       </div>
 
       <button
         type="button"
-        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+        disabled={!canManage}
+        onClick={() => setCreating(true)}
+        className={cn(
+          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#E94B3C] text-sm font-medium text-white transition-colors',
+          canManage
+            ? 'cursor-pointer hover:bg-[#D03F32]'
+            : 'cursor-not-allowed opacity-60'
+        )}
       >
         <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/70">
           <Plus size={12} />
         </span>
         Adicionar Nova Oferta
       </button>
+
+      {(editing || creating) && (
+        <OfertaModal
+          offer={editing}
+          products={data?.products ?? []}
+          categories={data?.categories ?? []}
+          onClose={() => {
+            setEditing(null)
+            setCreating(false)
+          }}
+          onSaved={applySaved}
+        />
+      )}
+
+      {scheduling && (
+        <AgendamentoHorariosModal
+          title="Horários ativos da oferta"
+          entityId={scheduling.id}
+          load={() => getOfferSchedules(scheduling.id)}
+          save={(schedules) =>
+            replaceOfferSchedules(scheduling.id, schedules).then(() => undefined)
+          }
+          onClose={() => setScheduling(null)}
+        />
+      )}
+
+      {hiding && (
+        <ConfirmDialog
+          busy={busy}
+          onCancel={() => setHiding(null)}
+          onConfirm={() => void confirmHide()}
+          message={
+            <>
+              <p>
+                A oferta{' '}
+                <strong>
+                  {hiding.product_name ?? hiding.title ?? 'sem título'}
+                </strong>{' '}
+                ficará invisível.
+              </p>
+              <p>Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          busy={busy}
+          confirmLabel="EXCLUIR"
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => void confirmDelete()}
+          message={
+            <>
+              <p>
+                A oferta{' '}
+                <strong>
+                  {deleting.product_name ?? deleting.title ?? 'sem título'}
+                </strong>{' '}
+                será excluída permanentemente.
+              </p>
+              <p>Essa ação não pode ser desfeita. Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
     </div>
   )
 }
@@ -396,18 +593,29 @@ function OfferRow({
   item,
   drag,
   index,
+  canManage,
+  onEdit,
+  onSchedule,
+  onDelete,
+  onToggleVisible,
 }: {
   item: MenuOffer
   drag: DragReorder
   index: number
+  canManage: boolean
+  onEdit: () => void
+  onSchedule: () => void
+  onDelete: () => void
+  onToggleVisible: () => void
 }) {
   const [imgError, setImgError] = useState(false)
+  const label = item.product_name ?? item.title ?? 'Oferta sem item'
 
   return (
     <div
       {...drag.itemProps(item.id)}
       className={cn(
-        'flex items-center gap-5 rounded-lg border border-zinc-200 px-3 py-3 sm:px-4',
+        'flex items-center gap-4 rounded-lg border border-zinc-200 px-3 py-3 sm:px-4',
         listRowTone(index),
         drag.isDragging(item.id) && 'opacity-50'
       )}
@@ -415,36 +623,66 @@ function OfferRow({
       <DragHandle drag={drag} id={item.id} />
 
       {!item.image_url || imgError ? (
-        <div className="ml-1 flex h-16 w-16 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-xs text-zinc-500">
+        <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded-md bg-zinc-200 text-xs text-zinc-500 sm:h-20 sm:w-28">
           Sem foto
         </div>
       ) : (
         <img
           src={item.image_url}
-          alt={item.title}
+          alt={label}
           draggable={false}
           onError={() => setImgError(true)}
-          className="ml-1 h-16 w-16 shrink-0 rounded-md object-cover"
+          className="h-16 w-24 shrink-0 rounded-md object-cover sm:h-20 sm:w-28"
         />
       )}
 
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="font-semibold text-zinc-900">{item.title}</p>
+        <p className="font-semibold text-zinc-900">{label}</p>
         {item.description && (
           <p className="text-sm text-zinc-500">{item.description}</p>
         )}
       </div>
 
       <div className="flex w-[92px] shrink-0 flex-col items-end gap-2">
-        <VisibilityBadge visible={item.is_visible} />
+        <StatusBadge
+          on={item.is_visible}
+          tone="visibility"
+          onLabel="Visível"
+          offLabel="Invisível"
+          hint={
+            item.is_visible
+              ? 'Clique para esconder esta oferta'
+              : 'Clique para exibir esta oferta'
+          }
+          disabled={!canManage}
+          onClick={onToggleVisible}
+        />
         <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
-          <IconAction label="Editar">
+          <IconAction
+            label={canManage ? 'Editar oferta' : 'Você não tem permissão para editar'}
+            disabled={!canManage}
+            onClick={onEdit}
+          >
             <Pencil size={14} />
           </IconAction>
-          <IconAction label="Agendamento">
+          <IconAction
+            label={
+              canManage
+                ? 'Horários ativos'
+                : 'Você não tem permissão para alterar horários'
+            }
+            disabled={!canManage}
+            onClick={onSchedule}
+          >
             <Clock size={14} />
           </IconAction>
-          <IconAction label="Excluir">
+          <IconAction
+            label={
+              canManage ? 'Excluir oferta' : 'Você não tem permissão para excluir'
+            }
+            disabled={!canManage}
+            onClick={onDelete}
+          >
             <Trash2 size={14} />
           </IconAction>
         </div>
@@ -453,15 +691,512 @@ function OfferRow({
   )
 }
 
+function OfertaModal({
+  offer,
+  products,
+  categories,
+  onClose,
+  onSaved,
+}: {
+  offer: MenuOffer | null
+  products: MenuProduct[]
+  categories: MenuCategory[]
+  onClose: () => void
+  onSaved: (offer: MenuOffer) => void
+}) {
+  const [productId, setProductId] = useState(offer?.product_id ?? '')
+  const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null)
+  const [photoRemoved, setPhotoRemoved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const preview =
+    photo?.preview ?? (photoRemoved ? null : (offer?.image_url ?? null))
+  const canSubmit = !saving
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  useEffect(
+    () => () => {
+      if (photo) URL.revokeObjectURL(photo.preview)
+    },
+    [photo]
+  )
+
+  async function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const blob = await prepareImageUpload(file)
+      setPhoto({ blob, preview: URL.createObjectURL(blob) })
+      setPhotoRemoved(false)
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError
+          ? error.message
+          : 'Não foi possível processar a imagem.'
+      )
+    }
+  }
+
+  async function save() {
+    setSaving(true)
+    const fields = {
+      product_id: productId || null,
+    }
+
+    try {
+      let saved = offer
+        ? await updateMenuOffer(offer.id, fields)
+        : await createMenuOffer(fields)
+
+      if (photo) {
+        saved = await uploadMenuOfferImage(saved.id, photo.blob)
+      } else if (photoRemoved && offer?.image_url) {
+        saved = await removeMenuOfferImage(saved.id)
+      }
+
+      toast.success(offer ? 'Oferta atualizada.' : 'Oferta criada.')
+      onSaved(saved)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível salvar a oferta.'))
+      setSaving(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="offer-modal-title"
+        className="relative z-10 flex max-h-[92vh] w-full max-w-[640px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="border-b border-zinc-200 px-6 py-4">
+          <h2
+            id="offer-modal-title"
+            className="text-lg font-semibold text-zinc-800"
+          >
+            {offer ? 'Editar Oferta' : 'Adicionar Nova Oferta'}
+          </h2>
+        </div>
+
+        <div className="space-y-5 overflow-y-auto px-6 py-5">
+          <div className="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-3">
+            <div className="flex items-center gap-1 pt-2 text-sm font-medium text-zinc-700">
+              Foto:
+              <Tooltip content="Imagem exibida na seção de ofertas do cardápio.">
+                <span className="inline-flex text-zinc-400">
+                  <CircleHelp size={14} />
+                </span>
+              </Tooltip>
+            </div>
+            <div>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPTED_IMAGE_TYPES}
+                className="hidden"
+                onChange={(event) => void pickPhoto(event)}
+              />
+              {preview ? (
+                <div className="relative inline-block">
+                  <img
+                    src={preview}
+                    alt=""
+                    className="h-24 w-36 rounded-md border border-zinc-200 object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remover foto"
+                    onClick={() => {
+                      setPhoto(null)
+                      setPhotoRemoved(true)
+                    }}
+                    className="absolute -top-1.5 -right-1.5 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-zinc-800 text-white"
+                  >
+                    <X size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    className="mt-1 block cursor-pointer text-xs text-[#E94B3C] hover:text-[#D03F32]"
+                  >
+                    Trocar foto
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  className="flex h-24 w-36 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-zinc-300 bg-zinc-50 text-xs font-medium uppercase tracking-wide text-zinc-500 hover:bg-zinc-100"
+                >
+                  <Plus size={16} />
+                  Adicionar foto
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-3">
+            <span className="text-sm font-medium text-zinc-700">Item:</span>
+            <ProductCategoryPicker
+              value={productId}
+              products={products}
+              categories={categories}
+              placeholder="Selecione um produto"
+              onChange={setProductId}
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 px-6 py-4">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={saving}
+            className="uppercase"
+          >
+            Fechar
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => void save()}
+            className="bg-[#E94B3C] uppercase text-white hover:bg-[#D03F32]"
+          >
+            {saving ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+function ProductCategoryPicker({
+  value,
+  products,
+  categories,
+  placeholder,
+  onChange,
+}: {
+  value: string
+  products: MenuProduct[]
+  categories: MenuCategory[]
+  placeholder: string
+  onChange: (productId: string) => void
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [menuStyle, setMenuStyle] = useState<CSSProperties>({})
+
+  const selectedName = useMemo(() => {
+    if (!value) return null
+    return products.find((product) => product.id === value)?.name ?? null
+  }, [products, value])
+
+  const categoryNameById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category.name])),
+    [categories]
+  )
+
+  const grouped = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    const byCategory = new Map<string, MenuProduct[]>()
+
+    for (const item of products) {
+      if (needle && !item.name.toLowerCase().includes(needle)) continue
+      const label = item.category_id
+        ? (categoryNameById.get(item.category_id) ?? 'Sem categoria')
+        : 'Sem categoria'
+      const list = byCategory.get(label) ?? []
+      list.push(item)
+      byCategory.set(label, list)
+    }
+
+    return [...byCategory.entries()]
+      .map(([name, items]) => ({
+        name,
+        items: [...items].sort((a, b) => a.name.localeCompare(b.name)),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [products, categoryNameById, query])
+
+  const updatePosition = useCallback(() => {
+    const el = triggerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const gap = 4
+    const preferred = 280
+    const spaceBelow = window.innerHeight - rect.bottom - gap - 12
+    const spaceAbove = rect.top - gap - 12
+    const openUp = spaceBelow < 200 && spaceAbove > spaceBelow
+    const maxHeight = Math.max(160, Math.min(preferred, openUp ? spaceAbove : spaceBelow))
+
+    setMenuStyle({
+      position: 'fixed',
+      left: rect.left,
+      width: rect.width,
+      zIndex: 70,
+      maxHeight,
+      ...(openUp
+        ? { bottom: window.innerHeight - rect.top + gap, top: 'auto' }
+        : { top: rect.bottom + gap, bottom: 'auto' }),
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    updatePosition()
+    function handleReposition() {
+      updatePosition()
+    }
+    window.addEventListener('resize', handleReposition)
+    window.addEventListener('scroll', handleReposition, true)
+    return () => {
+      window.removeEventListener('resize', handleReposition)
+      window.removeEventListener('scroll', handleReposition, true)
+    }
+  }, [open, updatePosition])
+
+  useEffect(() => {
+    if (!open) return
+    function handleClick(event: MouseEvent) {
+      const target = event.target as Node
+      if (triggerRef.current?.contains(target)) return
+      if (menuRef.current?.contains(target)) return
+      setOpen(false)
+      setQuery('')
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setOpen(false)
+        setQuery('')
+      }
+    }
+    document.addEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [open])
+
+  function choose(productId: string) {
+    onChange(productId)
+    setOpen(false)
+    setQuery('')
+  }
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => {
+          setOpen((current) => !current)
+          setQuery('')
+        }}
+        className={cn(
+          'flex h-10 w-full items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 text-left text-sm',
+          selectedName ? 'text-zinc-800' : 'text-zinc-400',
+          'cursor-pointer hover:bg-zinc-50'
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate">
+          {selectedName ?? placeholder}
+        </span>
+        {selectedName && (
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label="Limpar item"
+            onClick={(event) => {
+              event.stopPropagation()
+              onChange('')
+              setOpen(false)
+              setQuery('')
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                event.stopPropagation()
+                onChange('')
+                setOpen(false)
+                setQuery('')
+              }
+            }}
+            className="inline-flex shrink-0 cursor-pointer text-zinc-400 hover:text-zinc-600"
+          >
+            <X size={14} />
+          </span>
+        )}
+        <ChevronDown size={16} className="shrink-0 text-zinc-400" />
+      </button>
+
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={menuStyle}
+            className="flex flex-col overflow-hidden rounded-md border border-zinc-200 bg-white shadow-lg"
+          >
+            <div className="relative shrink-0 border-b border-zinc-100 p-2">
+              <Search
+                size={14}
+                className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-zinc-400"
+              />
+              <Input
+                autoFocus
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Pesquisar item..."
+                className="h-9 border-zinc-200 pl-8"
+              />
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto py-1">
+              {grouped.length === 0 ? (
+                <p className="px-3 py-6 text-center text-sm text-zinc-400">
+                  Nenhum item encontrado.
+                </p>
+              ) : (
+                grouped.map((group) => (
+                  <div key={group.name} className="py-1">
+                    <p className="px-3 py-1.5 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+                      {group.name}
+                    </p>
+                    {group.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => choose(item.id)}
+                        className={cn(
+                          'flex w-full cursor-pointer px-3 py-2 text-left text-sm text-zinc-800 hover:bg-[#FFF6EC]',
+                          item.id === value && 'bg-[#FFF6EC]'
+                        )}
+                      >
+                        {item.name}
+                      </button>
+                    ))}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  )
+}
+
 function DestaquesDoCardapio() {
   const { data, loading, reload } = useMenuOverview()
   const [highlights, setHighlights] = useState<MenuHighlight[]>([])
+  const [editing, setEditing] = useState<MenuHighlight | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [scheduling, setScheduling] = useState<MenuHighlight | null>(null)
+  const [deleting, setDeleting] = useState<MenuHighlight | null>(null)
+  const [hiding, setHiding] = useState<MenuHighlight | null>(null)
+  const [visibility, setVisibility] = useState<VisibilityFilterValue>('all')
+  const [busy, setBusy] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('highlights', setHighlights, canManage, reload)
 
   useEffect(() => {
     if (data) setHighlights(data.highlights)
   }, [data])
+
+  const counts = useMemo(
+    () => ({
+      total: highlights.length,
+      visible: highlights.filter((item) => item.is_visible).length,
+      invisible: highlights.filter((item) => !item.is_visible).length,
+    }),
+    [highlights]
+  )
+
+  const filtered = useMemo(
+    () =>
+      highlights.filter((item) => {
+        if (visibility === 'visible') return item.is_visible
+        if (visibility === 'invisible') return !item.is_visible
+        return true
+      }),
+    [highlights, visibility]
+  )
+
+  function applySaved(saved: MenuHighlight) {
+    setHighlights((prev) =>
+      prev.some((item) => item.id === saved.id)
+        ? prev.map((item) => (item.id === saved.id ? saved : item))
+        : [...prev, saved]
+    )
+    setEditing(null)
+    setCreating(false)
+  }
+
+  async function applyVisibility(item: MenuHighlight, is_visible: boolean) {
+    setHighlights((prev) =>
+      prev.map((row) => (row.id === item.id ? { ...row, is_visible } : row))
+    )
+    try {
+      const saved = await updateMenuHighlight(item.id, { is_visible })
+      setHighlights((prev) =>
+        prev.map((row) => (row.id === saved.id ? saved : row))
+      )
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar o destaque.'))
+      void reload()
+    }
+  }
+
+  function toggleVisible(item: MenuHighlight) {
+    if (item.is_visible) {
+      setHiding(item)
+      return
+    }
+    void applyVisibility(item, true)
+  }
+
+  async function confirmHide() {
+    if (!hiding) return
+    setBusy(true)
+    await applyVisibility(hiding, false)
+    setBusy(false)
+    setHiding(null)
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return
+    setBusy(true)
+    try {
+      await deleteMenuHighlight(deleting.id)
+      setHighlights((prev) => prev.filter((item) => item.id !== deleting.id))
+      toast.success('Destaque excluído.')
+      setDeleting(null)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível excluir o destaque.'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   if (loading) return <SectionLoading />
 
@@ -472,42 +1207,124 @@ function DestaquesDoCardapio() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+            disabled={!canManage}
+            onClick={() => setCreating(true)}
+            className={cn(
+              'inline-flex h-9 items-center gap-1 rounded-md bg-[#E94B3C] px-3 text-sm font-medium text-white transition-colors',
+              canManage
+                ? 'cursor-pointer hover:bg-[#D03F32]'
+                : 'cursor-not-allowed opacity-60'
+            )}
           >
             <Plus size={14} />
             Adicionar Novo Destaque
           </button>
-          <button
-            type="button"
-            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 transition-colors hover:bg-zinc-50"
-          >
-            <Filter size={14} />
-            Filtro
-          </button>
+          <VisibilityFilter
+            counts={counts}
+            value={visibility}
+            onApply={setVisibility}
+          />
         </div>
       </div>
 
       <div className="space-y-3 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 sm:p-4">
-        {highlights.map((item, index) => (
-          <HighlightRow key={item.id} item={item} drag={drag} index={index} />
+        {filtered.map((item, index) => (
+          <HighlightRow
+            key={item.id}
+            item={item}
+            drag={drag}
+            index={index}
+            canManage={canManage}
+            onEdit={() => setEditing(item)}
+            onSchedule={() => setScheduling(item)}
+            onDelete={() => setDeleting(item)}
+            onToggleVisible={() => toggleVisible(item)}
+          />
         ))}
 
-        {highlights.length === 0 && (
+        {filtered.length === 0 && (
           <div className="rounded-lg border border-zinc-200 bg-white px-6 py-12 text-center text-sm text-zinc-400">
-            Nenhum destaque cadastrado.
+            Nenhum destaque encontrado para este filtro.
           </div>
         )}
       </div>
 
       <button
         type="button"
-        className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors hover:bg-emerald-600"
+        disabled={!canManage}
+        onClick={() => setCreating(true)}
+        className={cn(
+          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#E94B3C] text-sm font-medium text-white transition-colors',
+          canManage
+            ? 'cursor-pointer hover:bg-[#D03F32]'
+            : 'cursor-not-allowed opacity-60'
+        )}
       >
         <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/70">
           <Plus size={12} />
         </span>
         Adicionar Novo Destaque
       </button>
+
+      {(editing || creating) && (
+        <DestaqueModal
+          highlight={editing}
+          products={data?.products ?? []}
+          categories={data?.categories ?? []}
+          onClose={() => {
+            setEditing(null)
+            setCreating(false)
+          }}
+          onSaved={applySaved}
+        />
+      )}
+
+      {scheduling && (
+        <AgendamentoHorariosModal
+          title="Horários ativos do destaque"
+          entityId={scheduling.id}
+          load={() => getHighlightSchedules(scheduling.id)}
+          save={(schedules) =>
+            replaceHighlightSchedules(scheduling.id, schedules).then(() => undefined)
+          }
+          onClose={() => setScheduling(null)}
+        />
+      )}
+
+      {hiding && (
+        <ConfirmDialog
+          busy={busy}
+          onCancel={() => setHiding(null)}
+          onConfirm={() => void confirmHide()}
+          message={
+            <>
+              <p>
+                O destaque <strong>{hiding.title ?? 'sem título'}</strong> ficará
+                invisível.
+              </p>
+              <p>Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          busy={busy}
+          confirmLabel="EXCLUIR"
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => void confirmDelete()}
+          message={
+            <>
+              <p>
+                O destaque <strong>{deleting.title ?? 'sem título'}</strong> será
+                excluído permanentemente.
+              </p>
+              <p>Essa ação não pode ser desfeita. Deseja continuar?</p>
+            </>
+          }
+        />
+      )}
     </div>
   )
 }
@@ -516,10 +1333,20 @@ function HighlightRow({
   item,
   drag,
   index,
+  canManage,
+  onEdit,
+  onSchedule,
+  onDelete,
+  onToggleVisible,
 }: {
   item: MenuHighlight
   drag: DragReorder
   index: number
+  canManage: boolean
+  onEdit: () => void
+  onSchedule: () => void
+  onDelete: () => void
+  onToggleVisible: () => void
 }) {
   const [imgError, setImgError] = useState(false)
 
@@ -556,23 +1383,309 @@ function HighlightRow({
         {item.description && (
           <p className="text-sm text-zinc-500">{item.description}</p>
         )}
+        {item.product_name && (
+          <p className="text-xs text-zinc-400">Item: {item.product_name}</p>
+        )}
       </div>
 
       <div className="flex w-[92px] shrink-0 flex-col items-end gap-2">
-        <VisibilityBadge visible={item.is_visible} />
+        <StatusBadge
+          on={item.is_visible}
+          tone="visibility"
+          onLabel="Visível"
+          offLabel="Invisível"
+          hint={
+            item.is_visible
+              ? 'Clique para esconder este destaque'
+              : 'Clique para exibir este destaque'
+          }
+          disabled={!canManage}
+          onClick={onToggleVisible}
+        />
         <div className="flex items-center gap-1 rounded-md border border-zinc-200 bg-white p-0.5">
-          <IconAction label="Editar">
+          <IconAction
+            label={canManage ? 'Editar destaque' : 'Você não tem permissão para editar'}
+            disabled={!canManage}
+            onClick={onEdit}
+          >
             <Pencil size={14} />
           </IconAction>
-          <IconAction label="Agendamento">
+          <IconAction
+            label={
+              canManage
+                ? 'Horários ativos'
+                : 'Você não tem permissão para alterar horários'
+            }
+            disabled={!canManage}
+            onClick={onSchedule}
+          >
             <Clock size={14} />
           </IconAction>
-          <IconAction label="Excluir">
+          <IconAction
+            label={
+              canManage ? 'Excluir destaque' : 'Você não tem permissão para excluir'
+            }
+            disabled={!canManage}
+            onClick={onDelete}
+          >
             <Trash2 size={14} />
           </IconAction>
         </div>
       </div>
     </div>
+  )
+}
+
+function DestaqueModal({
+  highlight,
+  products,
+  categories,
+  onClose,
+  onSaved,
+}: {
+  highlight: MenuHighlight | null
+  products: MenuProduct[]
+  categories: MenuCategory[]
+  onClose: () => void
+  onSaved: (highlight: MenuHighlight) => void
+}) {
+  const [title, setTitle] = useState(highlight?.title ?? '')
+  const [description, setDescription] = useState(highlight?.description ?? '')
+  const [productId, setProductId] = useState(highlight?.product_id ?? '')
+  const [isVisible, setIsVisible] = useState(highlight?.is_visible ?? true)
+  const [isProactive, setIsProactive] = useState(highlight?.is_proactive ?? false)
+  const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null)
+  const [photoRemoved, setPhotoRemoved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const preview =
+    photo?.preview ?? (photoRemoved ? null : (highlight?.image_url ?? null))
+  const canSubmit = title.trim().length > 0 && !saving
+
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  useEffect(
+    () => () => {
+      if (photo) URL.revokeObjectURL(photo.preview)
+    },
+    [photo]
+  )
+
+  async function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const blob = await prepareImageUpload(file)
+      setPhoto({ blob, preview: URL.createObjectURL(blob) })
+      setPhotoRemoved(false)
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError
+          ? error.message
+          : 'Não foi possível processar a imagem.'
+      )
+    }
+  }
+
+  async function save() {
+    setSaving(true)
+    const fields = {
+      title: title.trim(),
+      description: description.trim() || null,
+      product_id: productId || null,
+      is_visible: isVisible,
+      is_proactive: isProactive,
+    }
+
+    try {
+      let saved = highlight
+        ? await updateMenuHighlight(highlight.id, fields)
+        : await createMenuHighlight(fields)
+
+      if (photo) {
+        saved = await uploadMenuHighlightImage(saved.id, photo.blob)
+      } else if (photoRemoved && highlight?.image_url) {
+        saved = await removeMenuHighlightImage(saved.id)
+      }
+
+      toast.success(highlight ? 'Destaque atualizado.' : 'Destaque criado.')
+      onSaved(saved)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível salvar o destaque.'))
+      setSaving(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-labelledby="highlight-modal-title"
+        className="relative z-10 flex max-h-[92vh] w-full max-w-[640px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+      >
+        <div className="border-b border-zinc-200 px-6 py-4">
+          <h2
+            id="highlight-modal-title"
+            className="text-lg font-semibold text-zinc-800"
+          >
+            {highlight ? 'Editar Destaque' : 'Adicionar Novo Destaque'}
+          </h2>
+        </div>
+
+        <div className="space-y-5 overflow-y-auto px-6 py-5">
+          <div className="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-3">
+            <div className="flex items-center gap-1 pt-2 text-sm font-medium text-zinc-700">
+              Foto:
+              <Tooltip content="Imagem exibida no carrossel de destaques do cardápio.">
+                <span className="inline-flex text-zinc-400">
+                  <CircleHelp size={14} />
+                </span>
+              </Tooltip>
+            </div>
+            <div>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPTED_IMAGE_TYPES}
+                className="hidden"
+                onChange={(event) => void pickPhoto(event)}
+              />
+              {preview ? (
+                <div className="relative inline-block">
+                  <img
+                    src={preview}
+                    alt=""
+                    className="h-24 w-36 rounded-md border border-zinc-200 object-cover"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Remover foto"
+                    onClick={() => {
+                      setPhoto(null)
+                      setPhotoRemoved(true)
+                    }}
+                    className="absolute -top-1.5 -right-1.5 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-zinc-800 text-white"
+                  >
+                    <X size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    className="mt-1 block cursor-pointer text-xs text-[#E94B3C] hover:text-[#D03F32]"
+                  >
+                    Trocar foto
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  className="flex h-24 w-36 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-zinc-300 bg-zinc-50 text-xs text-zinc-500 hover:bg-zinc-100"
+                >
+                  <Camera size={16} />
+                  Adicionar foto
+                </button>
+              )}
+            </div>
+          </div>
+
+          <label className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-3">
+            <span className="text-sm font-medium text-zinc-700">Título:</span>
+            <Input
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Título do Destaque"
+              maxLength={120}
+              autoFocus={!highlight}
+              className="h-10 border-zinc-300"
+            />
+          </label>
+
+          <label className="grid grid-cols-[120px_minmax(0,1fr)] items-start gap-3">
+            <span className="pt-2 text-sm font-medium text-zinc-700">Descrição:</span>
+            <textarea
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Descrição do Destaque"
+              maxLength={500}
+              rows={3}
+              className="w-full resize-y rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-800"
+            />
+          </label>
+
+          <div className="grid grid-cols-[120px_minmax(0,1fr)] items-center gap-3">
+            <span className="text-sm font-medium text-zinc-700">Item:</span>
+            <ProductCategoryPicker
+              value={productId}
+              products={products}
+              categories={categories}
+              placeholder="Selecione um produto"
+              onChange={setProductId}
+            />
+          </div>
+
+          <div className="space-y-2 pl-[132px]">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                checked={isVisible}
+                onChange={(event) => setIsVisible(event.target.checked)}
+                className="h-4 w-4 cursor-pointer rounded border-zinc-300"
+              />
+              Mostrar como destaque
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                checked={isProactive}
+                onChange={(event) => setIsProactive(event.target.checked)}
+                className="h-4 w-4 cursor-pointer rounded border-zinc-300"
+              />
+              Pró-ativo
+              <Tooltip content="Quando ativo, o destaque pode ser exibido de forma proativa para o cliente (ex.: popup ou destaque automático).">
+                <span className="inline-flex text-zinc-400">
+                  <CircleHelp size={14} />
+                </span>
+              </Tooltip>
+            </label>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-200 px-6 py-4">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            className="cursor-pointer uppercase"
+          >
+            Fechar
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => void save()}
+            className="cursor-pointer bg-[#E94B3C] uppercase hover:bg-[#D03F32]"
+          >
+            {saving ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
   )
 }
 
@@ -583,6 +1696,7 @@ function MenusDoCardapio() {
   const [creating, setCreating] = useState(false)
   const [scheduling, setScheduling] = useState<Menu | null>(null)
   const [deleting, setDeleting] = useState<Menu | null>(null)
+  const [hiding, setHiding] = useState<Menu | null>(null)
   const [busy, setBusy] = useState(false)
   const canManage = data?.permissions.manage ?? false
   const drag = useMenuReorder('menus', setMenus, canManage, reload)
@@ -599,6 +1713,37 @@ function MenusDoCardapio() {
     )
     setEditing(null)
     setCreating(false)
+  }
+
+  async function applyVisibility(menu: Menu, is_visible: boolean) {
+    setMenus((prev) =>
+      prev.map((item) => (item.id === menu.id ? { ...item, is_visible } : item))
+    )
+    try {
+      const saved = await updateMenu(menu.id, { is_visible })
+      setMenus((prev) =>
+        prev.map((item) => (item.id === saved.id ? saved : item))
+      )
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível atualizar o menu.'))
+      void reload()
+    }
+  }
+
+  function toggleVisible(menu: Menu) {
+    if (menu.is_visible) {
+      setHiding(menu)
+      return
+    }
+    void applyVisibility(menu, true)
+  }
+
+  async function confirmHide() {
+    if (!hiding) return
+    setBusy(true)
+    await applyVisibility(hiding, false)
+    setBusy(false)
+    setHiding(null)
   }
 
   async function confirmDelete() {
@@ -627,9 +1772,9 @@ function MenusDoCardapio() {
           disabled={!canManage}
           onClick={() => setCreating(true)}
           className={cn(
-            'inline-flex h-9 items-center gap-1 self-start rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors sm:self-auto',
+            'inline-flex h-9 items-center gap-1 self-start rounded-md bg-[#E94B3C] px-3 text-sm font-medium text-white transition-colors sm:self-auto',
             canManage
-              ? 'cursor-pointer hover:bg-emerald-600'
+              ? 'cursor-pointer hover:bg-[#D03F32]'
               : 'cursor-not-allowed opacity-60'
           )}
         >
@@ -668,7 +1813,19 @@ function MenusDoCardapio() {
               </div>
 
               <div className="flex w-[148px] shrink-0 items-center justify-end gap-2">
-                <VisibilityBadge visible={menu.is_visible} />
+                <StatusBadge
+                  on={menu.is_visible}
+                  tone="visibility"
+                  onLabel="Visível"
+                  offLabel="Invisível"
+                  hint={
+                    menu.is_visible
+                      ? 'Clique para esconder este menu'
+                      : 'Clique para exibir este menu'
+                  }
+                  disabled={!canManage}
+                  onClick={() => toggleVisible(menu)}
+                />
                 <div className="flex w-[84px] items-center justify-end gap-1">
                   <IconAction
                     label={
@@ -719,9 +1876,9 @@ function MenusDoCardapio() {
         disabled={!canManage}
         onClick={() => setCreating(true)}
         className={cn(
-          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors',
+          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#E94B3C] text-sm font-medium text-white transition-colors',
           canManage
-            ? 'cursor-pointer hover:bg-emerald-600'
+            ? 'cursor-pointer hover:bg-[#D03F32]'
             : 'cursor-not-allowed opacity-60'
         )}
       >
@@ -751,6 +1908,22 @@ function MenusDoCardapio() {
             replaceMenuSchedules(scheduling.id, schedules).then(() => undefined)
           }
           onClose={() => setScheduling(null)}
+        />
+      )}
+
+      {hiding && (
+        <ConfirmDialog
+          busy={busy}
+          onCancel={() => setHiding(null)}
+          onConfirm={() => void confirmHide()}
+          message={
+            <>
+              <p>
+                O menu <strong>{hiding.name}</strong> ficará invisível no cardápio.
+              </p>
+              <p>Deseja continuar?</p>
+            </>
+          }
         />
       )}
 
@@ -867,7 +2040,7 @@ function MenuModal({
                       className={cn(
                         'inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition-colors',
                         selected
-                          ? 'bg-blue-600 text-white'
+                          ? 'bg-[#E94B3C] text-white'
                           : 'bg-zinc-700 text-white hover:bg-zinc-600'
                       )}
                     >
@@ -893,7 +2066,7 @@ function MenuModal({
             type="button"
             disabled={!canSubmit}
             onClick={() => void save()}
-            className="cursor-pointer bg-blue-600 uppercase hover:bg-blue-700"
+            className="cursor-pointer bg-[#E94B3C] uppercase hover:bg-[#D03F32]"
           >
             {saving ? 'Salvando…' : 'Salvar'}
           </Button>
@@ -1049,9 +2222,9 @@ function CategoriasDoCardapio() {
             disabled={!canManage}
             onClick={() => setCreating(true)}
             className={cn(
-              'inline-flex h-9 items-center gap-1 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors',
+              'inline-flex h-9 items-center gap-1 rounded-md bg-[#E94B3C] px-3 text-sm font-medium text-white transition-colors',
               canManage
-                ? 'cursor-pointer hover:bg-emerald-600'
+                ? 'cursor-pointer hover:bg-[#D03F32]'
                 : 'cursor-not-allowed opacity-60'
             )}
           >
@@ -1175,8 +2348,8 @@ function CategoriasDoCardapio() {
         disabled={!canManage}
         onClick={() => setCreating(true)}
         className={cn(
-          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors',
-          canManage ? 'cursor-pointer hover:bg-emerald-600' : 'cursor-not-allowed opacity-60'
+          'flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[#E94B3C] text-sm font-medium text-white transition-colors',
+          canManage ? 'cursor-pointer hover:bg-[#D03F32]' : 'cursor-not-allowed opacity-60'
         )}
       >
         <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/70">
@@ -1352,7 +2525,7 @@ function VisibilityFilter({
           'inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors',
           value === 'all'
             ? 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
-            : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+            : 'border-[#FFD0B0] bg-[#FFF6EC] text-[#E94B3C] hover:bg-[#FFE8D4]'
         )}
       >
         <Filter size={14} />
@@ -1370,7 +2543,7 @@ function VisibilityFilter({
                   onApply(draft)
                   setOpen(false)
                 }}
-                className="h-7 cursor-pointer rounded bg-blue-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
+                className="h-7 cursor-pointer rounded bg-[#E94B3C] px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#D03F32]"
               >
                 Aplicar
               </button>
@@ -1619,7 +2792,7 @@ function CategoriaModal({
                 <button
                   type="button"
                   onClick={() => fileInput.current?.click()}
-                  className="mt-1.5 w-full cursor-pointer text-xs text-blue-600 transition-colors hover:text-blue-700"
+                  className="mt-1.5 w-full cursor-pointer text-xs text-[#E94B3C] transition-colors hover:text-[#D03F32]"
                 >
                   Trocar foto
                 </button>
@@ -1720,7 +2893,7 @@ function CategoriaModal({
             type="button"
             disabled={!canSubmit}
             onClick={() => void save()}
-            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="h-10 cursor-pointer bg-[#E94B3C] px-6 text-white hover:bg-[#D03F32] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? 'Salvando...' : 'SALVAR'}
           </Button>
@@ -2034,7 +3207,7 @@ function AgendamentoHorariosModal({
             type="button"
             disabled={saving || loading}
             onClick={() => void handleSave()}
-            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="h-10 cursor-pointer bg-[#E94B3C] px-6 text-white hover:bg-[#D03F32] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? 'Salvando...' : 'SALVAR'}
           </Button>
@@ -2301,9 +3474,9 @@ function ProdutosDoCardapio() {
             disabled={!canManage}
             onClick={() => setCreating(true)}
             className={cn(
-              'inline-flex h-9 items-center gap-1.5 rounded-md bg-emerald-500 px-3 text-sm font-medium text-white transition-colors',
+              'inline-flex h-9 items-center gap-1.5 rounded-md bg-[#E94B3C] px-3 text-sm font-medium text-white transition-colors',
               canManage
-                ? 'cursor-pointer hover:bg-emerald-600'
+                ? 'cursor-pointer hover:bg-[#D03F32]'
                 : 'cursor-not-allowed opacity-60'
             )}
           >
@@ -2378,9 +3551,9 @@ function ProdutosDoCardapio() {
           disabled={!canManage || (data?.menus.length ?? 0) === 0}
           onClick={() => setCreatingCategory(true)}
           className={cn(
-            'inline-flex h-8 items-center gap-1.5 rounded-full bg-blue-600 px-3 text-sm font-medium text-white transition-colors',
+            'inline-flex h-8 items-center gap-1.5 rounded-full bg-[#E94B3C] px-3 text-sm font-medium text-white transition-colors',
             canManage && (data?.menus.length ?? 0) > 0
-              ? 'cursor-pointer hover:bg-blue-700'
+              ? 'cursor-pointer hover:bg-[#D03F32]'
               : 'cursor-not-allowed opacity-60'
           )}
         >
@@ -2430,9 +3603,9 @@ function ProdutosDoCardapio() {
         disabled={!canManage}
         onClick={() => setCreating(true)}
         className={cn(
-          'flex h-11 w-full items-center justify-center gap-1 rounded-md bg-emerald-500 text-sm font-medium text-white transition-colors',
+          'flex h-11 w-full items-center justify-center gap-1 rounded-md bg-[#E94B3C] text-sm font-medium text-white transition-colors',
           canManage
-            ? 'cursor-pointer hover:bg-emerald-600'
+            ? 'cursor-pointer hover:bg-[#D03F32]'
             : 'cursor-not-allowed opacity-60'
         )}
       >
@@ -2556,7 +3729,7 @@ function Pill({
       className={cn(
         'h-8 cursor-pointer rounded-full px-3 text-sm font-medium transition-colors',
         active
-          ? 'bg-blue-600 text-white'
+          ? 'bg-[#E94B3C] text-white'
           : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
       )}
     >
@@ -2851,19 +4024,6 @@ function SectionLoading() {
 function EmptyRow({ children }: { children: React.ReactNode }) {
   return (
     <div className="px-6 py-12 text-center text-sm text-zinc-400">{children}</div>
-  )
-}
-
-function VisibilityBadge({ visible }: { visible: boolean }) {
-  return (
-    <span
-      className={cn(
-        'rounded-full px-2 py-0.5 text-xs font-medium text-white',
-        visible ? 'bg-emerald-500' : 'bg-red-500'
-      )}
-    >
-      {visible ? 'Visível' : 'Invisível'}
-    </span>
   )
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Bell, Landmark, User, ChevronDown } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import {
@@ -8,7 +9,9 @@ import {
 import { UserMenu } from '@/components/layout/UserMenu'
 import { getDisplayName } from '@/lib/user'
 import { isStoreOpenToday } from '@/lib/store-status'
-import { getMyRestaurantHours } from '@/services/restaurant'
+import { getMyRestaurant, getMyRestaurantHours } from '@/services/restaurant'
+import { useStoreEntitlements } from '@/hooks/useStoreEntitlements'
+import { useSalonEditOptional } from '@/contexts/SalonEditContext'
 import { cn } from '@/lib/utils'
 
 const MOCK_NOTIFICATIONS: Notification[] = [
@@ -49,15 +52,25 @@ const MOCK_NOTIFICATIONS: Notification[] = [
   },
 ]
 
-// Mockado até a API devolver os dados do restaurante do usuário.
-const MOCK_RESTAURANT = {
-  name: 'Crunchy American Diner',
-  plan: 'Integrar',
-}
-
 export function Header() {
   const { user, logout } = useAuth()
-  const firstName = getDisplayName(user)
+  const navigate = useNavigate()
+  const salonEdit = useSalonEditOptional()
+  const { entitlements } = useStoreEntitlements()
+  const [profileName, setProfileName] = useState<string | null>(null)
+  const firstName = profileName
+    ? getDisplayName({ name: profileName })
+    : getDisplayName(user)
+
+  useEffect(() => {
+    function onProfileUpdated(event: Event) {
+      const name = (event as CustomEvent<{ name?: string }>).detail?.name
+      if (name?.trim()) setProfileName(name.trim())
+    }
+    window.addEventListener('profile-updated', onProfileUpdated)
+    return () => window.removeEventListener('profile-updated', onProfileUpdated)
+  }, [])
+  const [restaurantName, setRestaurantName] = useState('Loja')
 
   const [panelOpen, setPanelOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -86,7 +99,17 @@ export function Header() {
       }
     }
 
+    async function loadRestaurant() {
+      try {
+        const restaurant = await getMyRestaurant()
+        if (!cancelled) setRestaurantName(restaurant.name)
+      } catch {
+        if (!cancelled) setRestaurantName('Loja')
+      }
+    }
+
     void loadHours()
+    void loadRestaurant()
 
     function onHoursUpdated() {
       void loadHours()
@@ -118,7 +141,20 @@ export function Header() {
     <>
       <header className="flex h-14 w-full items-center justify-between border-b bg-white px-6 shrink-0">
         {/* Logo */}
-        <span className="text-2xl font-bold tracking-tight">Apptizer</span>
+        <button
+          type="button"
+          onClick={() => {
+            if (salonEdit?.dirty) {
+              salonEdit.requestNavigation('/dashboard')
+              return
+            }
+            navigate('/dashboard')
+          }}
+          className="cursor-pointer"
+          aria-label="Ir para o início"
+        >
+          <img src="/brand/logo.png" alt="Apptizer" className="h-11 w-auto" />
+        </button>
 
         {/* Ações à direita */}
         <div className="flex items-center gap-3">
@@ -150,12 +186,12 @@ export function Header() {
           <button
             type="button"
             onClick={() => setPanelOpen(true)}
-            className="relative flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-100"
+            className="relative flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
             aria-label="Abrir notificações"
           >
             <Bell size={18} />
             {hasUnread && (
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-orange-400 ring-1 ring-white" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#E94B3C] ring-1 ring-white" />
             )}
           </button>
 
@@ -182,8 +218,8 @@ export function Header() {
             <UserMenu
               open={menuOpen}
               name={firstName}
-              restaurantName={MOCK_RESTAURANT.name}
-              planName={MOCK_RESTAURANT.plan}
+              restaurantName={restaurantName}
+              planName={entitlements.plan_name || 'Completo'}
               onClose={() => setMenuOpen(false)}
               onLogout={logout}
             />

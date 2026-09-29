@@ -10,6 +10,7 @@ import { getMyRestaurant, updateMyRestaurant, getMyRestaurantHours, updateMyRest
 import { toast } from '@/lib/toast'
 import { isStoreOpenToday } from '@/lib/store-status'
 import Equipe from './Equipe'
+import PlanosCobrancas from './PlanosCobrancas'
 
 const TABS = [
   { slug: 'sobre', label: 'Sobre a Loja' },
@@ -17,7 +18,6 @@ const TABS = [
   { slug: 'equipe', label: 'Equipe' },
   { slug: 'planos', label: 'Planos e Cobranças' },
   { slug: 'historico', label: 'Histórico de Alterações' },
-  { slug: 'movimentacoes', label: 'Movimentações de Pedidos' },
 ] as const
 
 type TabSlug = (typeof TABS)[number]['slug']
@@ -78,7 +78,7 @@ export default function Loja() {
               'shrink-0 cursor-pointer border-b-2 pb-2.5 text-sm transition-colors',
               activeSlug === tab.slug
                 ? 'border-indigo-600 font-medium text-indigo-600'
-                : 'border-transparent text-zinc-500 hover:text-blue-600'
+                : 'border-transparent text-zinc-500 hover:text-indigo-600'
             )}
           >
             {tab.label}
@@ -92,22 +92,11 @@ export default function Loja() {
         <Horarios />
       ) : activeSlug === 'equipe' ? (
         <Equipe />
-      ) : activeSlug === 'historico' ? (
-        <Historico />
+      ) : activeSlug === 'planos' ? (
+        <PlanosCobrancas />
       ) : (
-        <PlaceholderTab label={TABS.find((t) => t.slug === activeSlug)?.label ?? ''} />
+        <Historico />
       )}
-    </div>
-  )
-}
-
-function PlaceholderTab({ label }: { label: string }) {
-  return (
-    <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center">
-      <p className="text-sm text-zinc-500">
-        A aba <span className="font-medium text-zinc-700">{label}</span> será implementada em
-        breve.
-      </p>
     </div>
   )
 }

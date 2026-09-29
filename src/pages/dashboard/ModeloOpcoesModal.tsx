@@ -613,7 +613,7 @@ export function ModeloOpcoesModal({
                 <button
                   type="button"
                   onClick={() => setItems((prev) => [...prev, emptyItem()])}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md bg-blue-600 px-3 text-sm font-medium text-white hover:bg-blue-700"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md bg-[#E94B3C] px-3 text-sm font-medium text-white hover:bg-[#D03F32]"
                 >
                   <Plus size={14} />
                   Adicionar Opção

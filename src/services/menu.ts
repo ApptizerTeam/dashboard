@@ -158,18 +158,27 @@ export interface MenuHighlight {
   title: string | null
   description: string | null
   image_url: string | null
+  product_id: string | null
+  product_name: string | null
+  is_proactive: boolean
   sort_order: number
   is_visible: boolean
 }
 
+export type MenuHighlightSchedule = MenuCategorySchedule
+
 export interface MenuOffer {
   id: string
-  title: string
+  title: string | null
   description: string | null
   image_url: string | null
+  product_id: string | null
+  product_name: string | null
   sort_order: number
   is_visible: boolean
 }
+
+export type MenuOfferSchedule = MenuCategorySchedule
 
 export interface MenuLanguage {
   id: string
@@ -510,6 +519,150 @@ export async function replaceMenuSchedules(
 ): Promise<MenuSchedule[]> {
   const { data } = await api.put<{ schedules: MenuSchedule[] }>(
     `/restaurants/me/menu/menus/${menuId}/schedules`,
+    { schedules }
+  )
+  return data.schedules
+}
+
+export async function createMenuHighlight(payload: {
+  title: string
+  description?: string | null
+  product_id?: string | null
+  is_visible?: boolean
+  is_proactive?: boolean
+}): Promise<MenuHighlight> {
+  const { data } = await api.post<{ highlight: MenuHighlight }>(
+    '/restaurants/me/menu/highlights',
+    payload
+  )
+  return data.highlight
+}
+
+export async function updateMenuHighlight(
+  highlightId: string,
+  payload: {
+    title?: string
+    description?: string | null
+    product_id?: string | null
+    is_visible?: boolean
+    is_proactive?: boolean
+  }
+): Promise<MenuHighlight> {
+  const { data } = await api.patch<{ highlight: MenuHighlight }>(
+    `/restaurants/me/menu/highlights/${highlightId}`,
+    payload
+  )
+  return data.highlight
+}
+
+export async function deleteMenuHighlight(highlightId: string): Promise<void> {
+  await api.delete(`/restaurants/me/menu/highlights/${highlightId}`)
+}
+
+export async function uploadMenuHighlightImage(
+  highlightId: string,
+  image: Blob
+): Promise<MenuHighlight> {
+  const { data } = await api.post<{ highlight: MenuHighlight }>(
+    `/restaurants/me/menu/highlights/${highlightId}/image`,
+    image,
+    { headers: { 'Content-Type': image.type } }
+  )
+  return data.highlight
+}
+
+export async function removeMenuHighlightImage(
+  highlightId: string
+): Promise<MenuHighlight> {
+  const { data } = await api.delete<{ highlight: MenuHighlight }>(
+    `/restaurants/me/menu/highlights/${highlightId}/image`
+  )
+  return data.highlight
+}
+
+export async function getHighlightSchedules(
+  highlightId: string
+): Promise<MenuHighlightSchedule[]> {
+  const { data } = await api.get<{ schedules: MenuHighlightSchedule[] }>(
+    `/restaurants/me/menu/highlights/${highlightId}/schedules`
+  )
+  return data.schedules
+}
+
+export async function replaceHighlightSchedules(
+  highlightId: string,
+  schedules: Array<{ weekday: number; starts_at: string; ends_at: string }>
+): Promise<MenuHighlightSchedule[]> {
+  const { data } = await api.put<{ schedules: MenuHighlightSchedule[] }>(
+    `/restaurants/me/menu/highlights/${highlightId}/schedules`,
+    { schedules }
+  )
+  return data.schedules
+}
+
+export async function createMenuOffer(payload: {
+  product_id?: string | null
+  is_visible?: boolean
+}): Promise<MenuOffer> {
+  const { data } = await api.post<{ offer: MenuOffer }>(
+    '/restaurants/me/menu/offers',
+    payload
+  )
+  return data.offer
+}
+
+export async function updateMenuOffer(
+  offerId: string,
+  payload: {
+    product_id?: string | null
+    is_visible?: boolean
+  }
+): Promise<MenuOffer> {
+  const { data } = await api.patch<{ offer: MenuOffer }>(
+    `/restaurants/me/menu/offers/${offerId}`,
+    payload
+  )
+  return data.offer
+}
+
+export async function deleteMenuOffer(offerId: string): Promise<void> {
+  await api.delete(`/restaurants/me/menu/offers/${offerId}`)
+}
+
+export async function uploadMenuOfferImage(
+  offerId: string,
+  image: Blob
+): Promise<MenuOffer> {
+  const { data } = await api.post<{ offer: MenuOffer }>(
+    `/restaurants/me/menu/offers/${offerId}/image`,
+    image,
+    { headers: { 'Content-Type': image.type } }
+  )
+  return data.offer
+}
+
+export async function removeMenuOfferImage(offerId: string): Promise<MenuOffer> {
+  const { data } = await api.delete<{ offer: MenuOffer }>(
+    `/restaurants/me/menu/offers/${offerId}/image`
+  )
+  return data.offer
+}
+
+export async function getOfferSchedules(
+  offerId: string
+): Promise<MenuOfferSchedule[]> {
+  const { data } = await api.get<{ schedules: MenuOfferSchedule[] }>(
+    `/restaurants/me/menu/offers/${offerId}/schedules`
+  )
+  return data.schedules
+}
+
+export async function replaceOfferSchedules(
+  offerId: string,
+  schedules: Array<{ weekday: number; starts_at: string; ends_at: string }>
+): Promise<MenuOfferSchedule[]> {
+  const { data } = await api.put<{ schedules: MenuOfferSchedule[] }>(
+    `/restaurants/me/menu/offers/${offerId}/schedules`,
     { schedules }
   )
   return data.schedules

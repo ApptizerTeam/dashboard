@@ -44,7 +44,7 @@ export function NotificationsPanel({
         aria-label="Minhas Mensagens"
       >
         {/* Header */}
-        <div className="flex h-12 shrink-0 items-center justify-between bg-zinc-700 px-4">
+        <div className="flex h-12 shrink-0 items-center justify-between bg-[#252525] px-4">
           <h2 className="text-sm font-semibold text-white">Minhas Mensagens</h2>
           <button
             type="button"
@@ -69,17 +69,17 @@ export function NotificationsPanel({
                   <button
                     type="button"
                     onClick={() => onMarkRead(n.id)}
-                    className="flex w-full items-start gap-3 border-b border-zinc-100 px-4 py-3.5 text-left transition-colors hover:bg-zinc-50"
+                    className="flex w-full items-start gap-3 border-b border-zinc-100 px-4 py-3.5 text-left transition-colors hover:bg-[#FFF6EC]"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-semibold text-zinc-800">{n.title}</p>
+                        <p className="text-sm font-semibold text-[#252525]">{n.title}</p>
                         <span className="shrink-0 text-xs text-zinc-400">{n.createdAt}</span>
                       </div>
                       <p className="mt-1 text-sm leading-snug text-zinc-500">{n.body}</p>
                     </div>
                     {!n.read && (
-                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-zinc-400" />
+                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#E94B3C]" />
                     )}
                   </button>
                 </li>
@@ -89,7 +89,7 @@ export function NotificationsPanel({
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 bg-zinc-700 px-4 py-3">
+        <div className="shrink-0 bg-[#252525] px-4 py-3">
           <button
             type="button"
             onClick={onMarkAllRead}

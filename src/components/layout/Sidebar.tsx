@@ -8,11 +8,12 @@ import {
   ClipboardList,
   Coffee,
   MessageCircle,
-  ShieldCheck,
   LogOut,
   ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { useStoreEntitlements } from '@/hooks/useStoreEntitlements'
+import { useSalonEditOptional } from '@/contexts/SalonEditContext'
 import { cn } from '@/lib/utils'
 
 interface SidebarProps {
@@ -25,7 +26,6 @@ const LOJA_ITEMS = [
   { label: 'Equipe', slug: 'equipe' },
   { label: 'Planos e Cobranças', slug: 'planos' },
   { label: 'Histórico de Alterações', slug: 'historico' },
-  { label: 'Movimentações de Pedidos', slug: 'movimentacoes' },
 ]
 
 const CARDAPIO_ITEMS = [
@@ -39,8 +39,17 @@ const CARDAPIO_ITEMS = [
 
 const OPERACAO_ITEMS = [{ label: 'Chamar Garçom', slug: 'chamar-garcom' }]
 
+const SALAO_ITEMS = [
+  { label: 'Configurações Gerais', slug: 'configuracoes-gerais' },
+  { label: 'Operação de Mesas', slug: 'operacao-de-mesas' },
+  { label: 'Gestão de Dispositivos', slug: 'gestao-de-dispositivos' },
+  { label: 'Customização', slug: 'customizacao' },
+  { label: 'Design', slug: 'design' },
+]
+
 export function Sidebar({ isOpen }: SidebarProps) {
-  const { user, logout } = useAuth()
+  const { logout } = useAuth()
+  const { entitlements } = useStoreEntitlements()
 
   return (
     <aside
@@ -54,9 +63,11 @@ export function Sidebar({ isOpen }: SidebarProps) {
           <NavItem to="/dashboard" icon={<Home size={16} />} isOpen={isOpen} end>
             Início
           </NavItem>
-          <StaticItem icon={<BarChart2 size={16} />} isOpen={isOpen}>
-            Análises
-          </StaticItem>
+          {entitlements.features.analytics && (
+            <NavItem to="/dashboard/analises" icon={<BarChart2 size={16} />} isOpen={isOpen}>
+              Análises
+            </NavItem>
+          )}
           <CollapsibleItem
             icon={<Store size={16} />}
             isOpen={isOpen}
@@ -76,26 +87,31 @@ export function Sidebar({ isOpen }: SidebarProps) {
           >
             Cardápio
           </CollapsibleItem>
+          {entitlements.features.operation && (
+            <CollapsibleItem
+              icon={<ClipboardList size={16} />}
+              isOpen={isOpen}
+              items={OPERACAO_ITEMS}
+              basePath="/dashboard/operacao"
+            >
+              Operação
+            </CollapsibleItem>
+          )}
           <CollapsibleItem
-            icon={<ClipboardList size={16} />}
+            icon={<Coffee size={16} />}
             isOpen={isOpen}
-            items={OPERACAO_ITEMS}
-            basePath="/dashboard/operacao"
+            items={SALAO_ITEMS}
+            basePath="/dashboard/salao"
           >
-            Operação
-          </CollapsibleItem>
-          <StaticItem icon={<Coffee size={16} />} isOpen={isOpen} hasChevron>
             Atendimento no Salão
-          </StaticItem>
-          <StaticItem icon={<MessageCircle size={16} />} isOpen={isOpen} hasChevron>
-            Pesquisa de Satisfação
-          </StaticItem>
-
-          <Separator />
-
-          {user?.role === 'superadmin' && (
-            <NavItem to="/dashboard/admin" icon={<ShieldCheck size={16} />} isOpen={isOpen}>
-              Admin
+          </CollapsibleItem>
+          {entitlements.features.surveys && (
+            <NavItem
+              to="/dashboard/pesquisa-satisfacao"
+              icon={<MessageCircle size={16} />}
+              isOpen={isOpen}
+            >
+              Pesquisa de Satisfação
             </NavItem>
           )}
         </nav>
@@ -105,7 +121,7 @@ export function Sidebar({ isOpen }: SidebarProps) {
             onClick={logout}
             title={!isOpen ? 'Sair' : undefined}
             className={cn(
-              'flex w-full cursor-pointer items-center rounded-md px-3 py-2 text-sm text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-700',
+              'flex w-full cursor-pointer items-center rounded-md px-3 py-2 text-sm text-zinc-500 transition-colors hover:bg-indigo-50 hover:text-indigo-600',
               isOpen ? 'gap-2' : 'justify-center'
             )}
           >
@@ -127,17 +143,24 @@ interface NavItemProps {
 }
 
 function NavItem({ to, icon, children, isOpen, end }: NavItemProps) {
+  const salonEdit = useSalonEditOptional()
+
   return (
     <NavLink
       to={to}
       end={end}
+      onClick={(event) => {
+        if (!salonEdit?.dirty) return
+        event.preventDefault()
+        salonEdit.requestNavigation(to)
+      }}
       className={({ isActive }) =>
         cn(
           'mx-2 flex cursor-pointer items-center rounded-md px-3 py-2 text-sm transition-colors',
           isOpen ? 'gap-2.5' : 'justify-center',
           isActive
             ? 'bg-indigo-50 font-medium text-indigo-600'
-            : 'group text-zinc-600 hover:bg-zinc-100 hover:text-blue-600'
+            : 'group text-zinc-600 hover:bg-indigo-50 hover:text-indigo-600'
         )
       }
       title={!isOpen ? String(children) : undefined}
@@ -146,7 +169,7 @@ function NavItem({ to, icon, children, isOpen, end }: NavItemProps) {
         <>
           <span
             className={
-              isActive ? 'text-indigo-500' : 'text-zinc-400 group-hover:text-blue-600'
+              isActive ? 'text-indigo-500' : 'text-zinc-400 group-hover:text-indigo-500'
             }
           >
             {icon}
@@ -175,11 +198,21 @@ function CollapsibleItem({
 }: CollapsibleItemProps) {
   const location = useLocation()
   const navigate = useNavigate()
-  const [expanded, setExpanded] = useState(false)
+  const salonEdit = useSalonEditOptional()
+  const isInSection = location.pathname.startsWith(basePath)
+  const [expanded, setExpanded] = useState(isInSection)
 
   function handleParentClick() {
     if (!isOpen) return
     setExpanded((v) => !v)
+  }
+
+  function goTo(to: string) {
+    if (salonEdit?.dirty) {
+      salonEdit.requestNavigation(to)
+      return
+    }
+    navigate(to)
   }
 
   return (
@@ -193,14 +226,14 @@ function CollapsibleItem({
           isOpen ? 'gap-2.5' : 'justify-center',
           expanded
             ? 'font-medium text-indigo-600'
-            : 'text-zinc-600 hover:bg-zinc-100 hover:text-blue-600'
+            : 'text-zinc-600 hover:bg-indigo-50 hover:text-indigo-600'
         )}
       >
         <span
           className={
             expanded
               ? 'text-indigo-500'
-              : 'text-zinc-400 group-hover:text-blue-600'
+              : 'text-zinc-400 group-hover:text-indigo-500'
           }
         >
           {icon}
@@ -214,7 +247,7 @@ function CollapsibleItem({
                 'transition-transform',
                 expanded
                   ? 'rotate-180 text-indigo-500'
-                  : 'text-zinc-400 group-hover:text-blue-600'
+                  : 'text-zinc-400 group-hover:text-indigo-500'
               )}
             />
           </>
@@ -230,10 +263,10 @@ function CollapsibleItem({
               <button
                 key={item.slug}
                 type="button"
-                onClick={() => navigate(to)}
+                onClick={() => goTo(to)}
                 className={cn(
-                  'w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm text-zinc-500 transition-colors hover:bg-zinc-100',
-                  active && 'bg-zinc-100 text-zinc-700'
+                  'w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm text-zinc-500 transition-colors hover:bg-indigo-50 hover:text-indigo-600',
+                  active && 'bg-indigo-50 font-medium text-indigo-600'
                 )}
               >
                 {item.label}
@@ -241,35 +274,6 @@ function CollapsibleItem({
             )
           })}
         </div>
-      )}
-    </div>
-  )
-}
-
-interface StaticItemProps {
-  icon: React.ReactNode
-  children: React.ReactNode
-  isOpen: boolean
-  hasChevron?: boolean
-}
-
-function StaticItem({ icon, children, isOpen, hasChevron }: StaticItemProps) {
-  return (
-    <div
-      className={cn(
-        'group mx-2 flex cursor-pointer items-center rounded-md px-3 py-2 text-sm text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-blue-600',
-        isOpen ? 'gap-2.5' : 'justify-center'
-      )}
-      title={!isOpen ? String(children) : undefined}
-    >
-      <span className="text-zinc-400 group-hover:text-blue-600">{icon}</span>
-      {isOpen && (
-        <>
-          <span className="flex-1 whitespace-nowrap">{children}</span>
-          {hasChevron && (
-            <ChevronDown size={14} className="text-zinc-400 group-hover:text-blue-600" />
-          )}
-        </>
       )}
     </div>
   )

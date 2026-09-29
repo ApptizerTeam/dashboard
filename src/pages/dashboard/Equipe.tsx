@@ -222,7 +222,7 @@ export default function Equipe() {
           type="button"
           disabled={!canInvite || inviteRoles.length === 0}
           onClick={() => setInviteOpen(true)}
-          className="h-10 cursor-pointer bg-blue-600 px-4 text-white hover:bg-blue-700"
+          className="h-10 cursor-pointer bg-[#E94B3C] px-4 text-white hover:bg-[#D03F32]"
         >
           Convidar pessoa
         </Button>
@@ -296,7 +296,7 @@ export default function Equipe() {
         >
           <ChevronLeft size={16} />
         </button>
-        <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-blue-500 px-2 text-sm font-medium text-blue-600">
+        <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-[#E94B3C] px-2 text-sm font-medium text-[#E94B3C]">
           {currentPage}
         </span>
         <button
