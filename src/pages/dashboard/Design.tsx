@@ -63,50 +63,40 @@ const APARENCIA_NAV: Array<{
   { id: 'banner', label: 'Banner', icon: <Flag size={16} /> },
 ]
 
-export const DESIGN_THEMES: Array<{
+export interface DesignThemePalette {
   id: DesignThemeId
   name: string
+  /** Barra superior. */
+  header: string
+  /** Barra lateral e rail de categorias. */
+  sidebar: string
+  /** Item ativo da barra lateral. */
+  sidebarActive: string
+  /** Botões ADICIONAR e destaques. */
   accent: string
+  /** Fundo da área de conteúdo. */
   surface: string
+  /** Cards de produto. */
+  card: string
+  /** Texto sobre a área de conteúdo. */
+  text: string
   dark: boolean
-}> = [
-  {
-    id: 'summer',
-    name: 'Summer',
-    accent: '#ff8c00',
-    surface: '#fff7ed',
-    dark: false,
-  },
-  {
-    id: 'purple-night',
-    name: 'Purple Night',
-    accent: '#ff6a00',
-    surface: '#2a1540',
-    dark: true,
-  },
-  {
-    id: 'gray-concrete',
-    name: 'Gray Concrete',
-    accent: '#ff6a00',
-    surface: '#3a3a3a',
-    dark: true,
-  },
-  {
-    id: 'red-food',
-    name: 'Red Food',
-    accent: '#ffd700',
-    surface: '#d31313',
-    dark: false,
-  },
-  {
-    id: 'dark-brick',
-    name: 'Dark Brick',
-    accent: '#ff6600',
-    surface: '#1a1a1a',
-    dark: true,
-  },
-]
+}
 
+/** Mesma ordem das imagens de referência. Paletas espelhadas do app do tablet. */
+export const DESIGN_THEMES: DesignThemePalette[] = [
+  { id: 'dark', name: 'Dark', header: '#0E0E0E', sidebar: '#111111', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#1C1C1C', card: '#2E2E2E', text: '#FFFFFF', dark: true },
+  { id: 'light', name: 'Light', header: '#E9505C', sidebar: '#FFFFFF', sidebarActive: '#E9505C', accent: '#E9505C', surface: '#F5F5F5', card: '#FFFFFF', text: '#1F1F1F', dark: false },
+  { id: 'wood', name: 'Wood', header: '#4A2414', sidebar: '#5A2E18', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#7A4A2B', card: '#F4EADF', text: '#FFFFFF', dark: true },
+  { id: 'healthy', name: 'Healthy', header: '#6DBB45', sidebar: '#8CCB5E', sidebarActive: '#3E8E2E', accent: '#4FA83A', surface: '#EEF0EE', card: '#FFFFFF', text: '#1F2A1F', dark: false },
+  { id: 'bread', name: 'Bread', header: '#4B403A', sidebar: '#4E443E', sidebarActive: '#2E9B3A', accent: '#2E9B3A', surface: '#665B53', card: '#7D7069', text: '#FFFFFF', dark: true },
+  { id: 'calm-sea', name: 'Calm Sea', header: '#3A8BC4', sidebar: '#2B8FB8', sidebarActive: '#1F6E9A', accent: '#2D7FB8', surface: '#E6F2F8', card: '#FFFFFF', text: '#1E3A4A', dark: false },
+  { id: 'dark-brick', name: 'Dark Brick', header: '#0D0D0D', sidebar: '#111111', sidebarActive: '#FF6600', accent: '#FF6600', surface: '#1B1B1B', card: '#262626', text: '#FFFFFF', dark: true },
+  { id: 'red-food', name: 'Red Food', header: '#D71920', sidebar: '#D71920', sidebarActive: '#FFCC00', accent: '#FFCC00', surface: '#C8141B', card: '#E01E25', text: '#FFFFFF', dark: false },
+  { id: 'gray-concrete', name: 'Gray Concrete', header: '#2F2F2F', sidebar: '#2B2B2B', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#55565A', card: '#3A3A3D', text: '#FFFFFF', dark: true },
+  { id: 'purple-night', name: 'Purple Night', header: '#1A0A3D', sidebar: '#4A1459', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#230C4A', card: '#32125E', text: '#FFFFFF', dark: true },
+  { id: 'summer', name: 'Summer', header: '#FF6A00', sidebar: '#FFB020', sidebarActive: '#FF6A00', accent: '#FF6A00', surface: '#FFF6E8', card: '#FFFFFF', text: '#1C1C1C', dark: false },
+]
 function cloneSettings(settings: SalonDesignSettings): SalonDesignSettings {
   return structuredClone(settings)
 }
@@ -1092,53 +1082,66 @@ function ThemePreviewCard({
   theme,
   compact = false,
 }: {
-  theme: (typeof DESIGN_THEMES)[number]
+  theme: DesignThemePalette
   compact?: boolean
 }) {
-  const text = theme.dark ? '#fff' : '#18181b'
+  const cardLine = theme.dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.12)'
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-md border border-zinc-200 shadow-sm',
+        'flex flex-col overflow-hidden rounded-md border border-zinc-200 shadow-sm',
         compact ? 'h-28 w-44' : 'h-56 w-full'
       )}
-      style={{ backgroundColor: theme.surface, color: text }}
+      style={{ backgroundColor: theme.surface, color: theme.text }}
     >
-      <div className="flex h-full">
+      <div
+        className="flex h-5 shrink-0 items-center gap-1 px-2"
+        style={{ backgroundColor: theme.header }}
+      >
+        <span className="h-1.5 w-6 rounded-sm bg-white/70" />
+        <span className="ml-auto h-2 w-8 rounded-sm bg-white/40" />
+      </div>
+      <div className="flex min-h-0 flex-1">
         <div
-          className="flex w-8 flex-col items-center gap-2 py-2"
-          style={{ backgroundColor: theme.dark ? '#00000033' : '#00000010' }}
+          className="flex w-9 shrink-0 flex-col gap-1 p-1"
+          style={{ backgroundColor: theme.sidebar }}
         >
           <span
-            className="mt-1 h-3 w-3 rounded-full"
-            style={{ backgroundColor: theme.accent }}
+            className="h-3 rounded-sm"
+            style={{ backgroundColor: theme.sidebarActive }}
           />
-          <span className="h-2 w-2 rounded-sm bg-current opacity-50" />
-          <span className="h-2 w-2 rounded-sm bg-current opacity-50" />
+          <span className="h-3 rounded-sm bg-white/30" />
+          <span className="h-3 rounded-sm bg-white/30" />
         </div>
-        <div className="flex-1 p-2">
-          <div
-            className="mb-2 h-10 rounded"
-            style={{ backgroundColor: theme.accent + '55' }}
+        <div className="flex min-w-0 flex-1 flex-col gap-1 p-1.5">
+          <span
+            className="h-1.5 w-12 rounded-sm"
+            style={{ backgroundColor: theme.text, opacity: 0.8 }}
           />
           <div className="grid grid-cols-2 gap-1">
-            {[0, 1, 2, 3].map((i) => (
+            {[0, 1].map((i) => (
               <div
                 key={i}
-                className="h-6 rounded"
-                style={{ backgroundColor: theme.dark ? '#ffffff22' : '#00000012' }}
-              />
+                className="flex flex-col gap-1 rounded p-1"
+                style={{ backgroundColor: theme.card }}
+              >
+                <span
+                  className="h-3 rounded-sm"
+                  style={{ backgroundColor: cardLine }}
+                />
+                <span
+                  className="h-2 w-7 rounded-sm"
+                  style={{ backgroundColor: theme.accent }}
+                />
+              </div>
             ))}
           </div>
-          <p className="mt-2 truncate text-[10px] font-semibold opacity-80">
-            {theme.name}
-          </p>
         </div>
       </div>
+      <p className="truncate px-2 pb-1 text-[10px] font-semibold">{theme.name}</p>
     </div>
   )
 }
-
 function ThemePickerModal({
   selectedId,
   onClose,

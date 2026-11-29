@@ -1,11 +1,17 @@
 import api from '@/services/api'
 
 export type DesignThemeId =
-  | 'summer'
-  | 'purple-night'
-  | 'gray-concrete'
-  | 'red-food'
+  | 'dark'
+  | 'light'
+  | 'wood'
+  | 'healthy'
+  | 'bread'
+  | 'calm-sea'
   | 'dark-brick'
+  | 'red-food'
+  | 'gray-concrete'
+  | 'purple-night'
+  | 'summer'
 
 export interface DesignPhoto {
   id: string
