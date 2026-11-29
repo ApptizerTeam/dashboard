@@ -95,7 +95,7 @@ export const DESIGN_THEMES: DesignThemePalette[] = [
   { id: 'red-food', name: 'Red Food', header: '#D71920', sidebar: '#D71920', sidebarActive: '#FFCC00', accent: '#FFCC00', surface: '#C8141B', card: '#E01E25', text: '#FFFFFF', dark: false },
   { id: 'gray-concrete', name: 'Gray Concrete', header: '#2F2F2F', sidebar: '#2B2B2B', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#55565A', card: '#3A3A3D', text: '#FFFFFF', dark: true },
   { id: 'purple-night', name: 'Purple Night', header: '#1A0A3D', sidebar: '#4A1459', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#230C4A', card: '#32125E', text: '#FFFFFF', dark: true },
-  { id: 'summer', name: 'Summer', header: '#FF6A00', sidebar: '#FFB020', sidebarActive: '#FF6A00', accent: '#FF6A00', surface: '#FFF6E8', card: '#FFFFFF', text: '#1C1C1C', dark: false },
+  { id: 'summer', name: 'Summer', header: '#E5BE10', sidebar: '#E5BE10', sidebarActive: '#D49A1A', accent: '#E34404', surface: '#F5F5F5', card: '#FFFFFF', text: '#1C1C1C', dark: false },
 ]
 function cloneSettings(settings: SalonDesignSettings): SalonDesignSettings {
   return structuredClone(settings)
