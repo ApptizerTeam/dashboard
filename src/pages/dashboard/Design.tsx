@@ -11,6 +11,7 @@ import {
   Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Smartphone,
   Sparkles,
   Tablet,
@@ -697,7 +698,7 @@ function CoresSection({
             Personalize o atendimento no salão com a cor do estabelecimento.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span
             className="h-8 w-8 rounded-md border border-zinc-200 shadow-sm"
             style={{ backgroundColor: color }}
@@ -705,18 +706,20 @@ function CoresSection({
           <button
             type="button"
             onClick={onToggleOpen}
-            className="cursor-pointer text-sm font-medium text-indigo-600 hover:text-indigo-700"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-indigo-50 px-3 py-1.5 text-sm font-medium text-indigo-700 transition-colors hover:bg-indigo-100"
           >
-            alterar
+            <Palette className="h-4 w-4" />
+            Alterar cor
           </button>
           {isCustom && (
             <button
               type="button"
               onClick={() => onChange(defaultColor.toLowerCase())}
-              className="cursor-pointer text-sm font-medium text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-200 hover:text-zinc-900"
               title={`Restaurar cor padrão do tema ${themeName} (${defaultColor})`}
             >
-              restaurar padrão
+              <RotateCcw className="h-4 w-4" />
+              Restaurar padrão
             </button>
           )}
         </div>
