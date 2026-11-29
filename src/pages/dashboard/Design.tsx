@@ -312,6 +312,8 @@ export default function Design() {
               {section === 'cores' && (
                 <CoresSection
                   color={draft.primary_color}
+                  defaultColor={activeTheme.accent}
+                  themeName={activeTheme.name}
                   open={colorPickerOpen}
                   onToggleOpen={() => setColorPickerOpen((v) => !v)}
                   onChange={(color) => patchDraft({ primary_color: color })}
@@ -652,16 +654,21 @@ function RadioRow({
 
 function CoresSection({
   color,
+  defaultColor,
+  themeName,
   open,
   onToggleOpen,
   onChange,
 }: {
   color: string
+  defaultColor: string
+  themeName: string
   open: boolean
   onToggleOpen: () => void
   onChange: (color: string) => void
 }) {
   const [hex, setHex] = useState(color)
+  const isCustom = color.toLowerCase() !== defaultColor.toLowerCase()
 
   useEffect(() => {
     setHex(color)
@@ -702,6 +709,16 @@ function CoresSection({
           >
             alterar
           </button>
+          {isCustom && (
+            <button
+              type="button"
+              onClick={() => onChange(defaultColor.toLowerCase())}
+              className="cursor-pointer text-sm font-medium text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline"
+              title={`Restaurar cor padrão do tema ${themeName} (${defaultColor})`}
+            >
+              restaurar padrão
+            </button>
+          )}
         </div>
       </div>
 
@@ -732,6 +749,19 @@ function CoresSection({
             />
             <span className="text-xs font-medium text-zinc-400">HEX</span>
           </div>
+          {isCustom && (
+            <button
+              type="button"
+              onClick={() => onChange(defaultColor.toLowerCase())}
+              className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+            >
+              <span
+                className="h-3.5 w-3.5 rounded-sm border border-black/10"
+                style={{ backgroundColor: defaultColor }}
+              />
+              Restaurar padrão do tema ({themeName})
+            </button>
+          )}
         </div>
       )}
     </div>
