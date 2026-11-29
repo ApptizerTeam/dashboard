@@ -94,13 +94,6 @@ const SETTING_DEFS: SettingDef[] = [
     keywords: ['comanda'],
   },
   {
-    key: 'grouped_orders_enabled',
-    title: 'Envio agrupado de pedidos',
-    description: 'Ativar possibilidade de enviar pedidos agrupados.',
-    category: 'funcionalidades',
-    keywords: ['agrupado', 'pedido'],
-  },
-  {
     key: 'lock_tablet_after_close_enabled',
     title: 'Travar tablet após fechar a conta',
     description: 'Bloqueia o tablet automaticamente após uma conta ser finalizada.',
