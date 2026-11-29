@@ -85,17 +85,17 @@ export interface DesignThemePalette {
 
 /** Mesma ordem das imagens de referência. Paletas espelhadas do app do tablet. */
 export const DESIGN_THEMES: DesignThemePalette[] = [
-  { id: 'dark', name: 'Dark', header: '#0E0E0E', sidebar: '#111111', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#1C1C1C', card: '#2E2E2E', text: '#FFFFFF', dark: true },
-  { id: 'light', name: 'Light', header: '#E9505C', sidebar: '#FFFFFF', sidebarActive: '#E9505C', accent: '#E9505C', surface: '#F5F5F5', card: '#FFFFFF', text: '#1F1F1F', dark: false },
-  { id: 'wood', name: 'Wood', header: '#4A2414', sidebar: '#5A2E18', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#7A4A2B', card: '#F4EADF', text: '#FFFFFF', dark: true },
-  { id: 'healthy', name: 'Healthy', header: '#6DBB45', sidebar: '#8CCB5E', sidebarActive: '#3E8E2E', accent: '#4FA83A', surface: '#EEF0EE', card: '#FFFFFF', text: '#1F2A1F', dark: false },
-  { id: 'bread', name: 'Bread', header: '#4B403A', sidebar: '#4E443E', sidebarActive: '#2E9B3A', accent: '#2E9B3A', surface: '#665B53', card: '#7D7069', text: '#FFFFFF', dark: true },
-  { id: 'calm-sea', name: 'Calm Sea', header: '#3A8BC4', sidebar: '#2B8FB8', sidebarActive: '#1F6E9A', accent: '#2D7FB8', surface: '#E6F2F8', card: '#FFFFFF', text: '#1E3A4A', dark: false },
-  { id: 'dark-brick', name: 'Dark Brick', header: '#0D0D0D', sidebar: '#111111', sidebarActive: '#FF6600', accent: '#FF6600', surface: '#1B1B1B', card: '#262626', text: '#FFFFFF', dark: true },
-  { id: 'red-food', name: 'Red Food', header: '#D71920', sidebar: '#D71920', sidebarActive: '#FFCC00', accent: '#FFCC00', surface: '#C8141B', card: '#E01E25', text: '#FFFFFF', dark: false },
-  { id: 'gray-concrete', name: 'Gray Concrete', header: '#2F2F2F', sidebar: '#2B2B2B', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#55565A', card: '#3A3A3D', text: '#FFFFFF', dark: true },
-  { id: 'purple-night', name: 'Purple Night', header: '#1A0A3D', sidebar: '#4A1459', sidebarActive: '#FF6A1A', accent: '#FF6A1A', surface: '#230C4A', card: '#32125E', text: '#FFFFFF', dark: true },
-  { id: 'summer', name: 'Summer', header: '#E5BE10', sidebar: '#E5BE10', sidebarActive: '#D49A1A', accent: '#E34404', surface: '#F5F5F5', card: '#FFFFFF', text: '#1C1C1C', dark: false },
+  { id: 'dark', name: 'Dark', header: '#17191F', sidebar: '#20232B', sidebarActive: '#98600F', accent: '#98600F', surface: '#101216', card: '#252A33', text: '#FFFFFF', dark: true },
+  { id: 'light', name: 'Light', header: '#FFFFFF', sidebar: '#F8F7F5', sidebarActive: '#C74758', accent: '#C74758', surface: '#F2F3F5', card: '#FFFFFF', text: '#1C1C1C', dark: false },
+  { id: 'wood', name: 'Wood', header: '#3A261E', sidebar: '#51372A', sidebarActive: '#9C5327', accent: '#9C5327', surface: '#E8D9C8', card: '#FFF8EF', text: '#2B1D16', dark: false },
+  { id: 'healthy', name: 'Healthy', header: '#203F32', sidebar: '#2D5140', sidebarActive: '#477A45', accent: '#477A45', surface: '#EFF4EC', card: '#FFFFFF', text: '#1D2B22', dark: false },
+  { id: 'bread', name: 'Bread', header: '#E9D9C5', sidebar: '#F3E7D8', sidebarActive: '#8C5637', accent: '#8C5637', surface: '#F8F2EA', card: '#FFFCF8', text: '#2C211A', dark: false },
+  { id: 'calm-sea', name: 'Calm Sea', header: '#153A4A', sidebar: '#1D5062', sidebarActive: '#236D87', accent: '#236D87', surface: '#EAF3F6', card: '#FFFFFF', text: '#172E38', dark: false },
+  { id: 'dark-brick', name: 'Dark Brick', header: '#201A1A', sidebar: '#302323', sidebarActive: '#BA4A38', accent: '#BA4A38', surface: '#171414', card: '#292020', text: '#FFFFFF', dark: true },
+  { id: 'red-food', name: 'Red Food', header: '#8F2028', sidebar: '#A52A32', sidebarActive: '#A36A00', accent: '#A36A00', surface: '#FFF4F2', card: '#FFFFFF', text: '#2A1819', dark: false },
+  { id: 'gray-concrete', name: 'Gray Concrete', header: '#292E33', sidebar: '#3A4148', sidebarActive: '#52683B', accent: '#52683B', surface: '#ECEFF1', card: '#FFFFFF', text: '#1F2428', dark: false },
+  { id: 'purple-night', name: 'Purple Night', header: '#211733', sidebar: '#302044', sidebarActive: '#8056B5', accent: '#8056B5', surface: '#171321', card: '#292137', text: '#FFFFFF', dark: true },
+  { id: 'summer', name: 'Summer', header: '#F4C75A', sidebar: '#FFF0C2', sidebarActive: '#B84B2B', accent: '#B84B2B', surface: '#FFF8EB', card: '#FFFFFF', text: '#2B2118', dark: false },
 ]
 function cloneSettings(settings: SalonDesignSettings): SalonDesignSettings {
   return structuredClone(settings)
