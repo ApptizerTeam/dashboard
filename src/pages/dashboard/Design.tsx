@@ -467,7 +467,11 @@ export default function Design() {
           selectedId={draft.theme_id}
           onClose={() => setThemeModalOpen(false)}
           onSelect={(themeId) => {
-            patchDraft({ theme_id: themeId })
+            const chosen = DESIGN_THEMES.find((t) => t.id === themeId)
+            patchDraft({
+              theme_id: themeId,
+              ...(chosen ? { primary_color: chosen.accent } : {}),
+            })
             setThemeModalOpen(false)
           }}
         />
