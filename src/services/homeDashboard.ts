@@ -8,8 +8,17 @@ export interface HomeKpiMetric {
   change_pct: number
 }
 
+export interface HomeChartPoint {
+  index: number
+  label: string
+  revenue: number
+  orders: number
+}
+
+/** @deprecated use HomeChartPoint — mantido para API antiga */
 export interface HomeHourlyPoint {
-  hour: number
+  hour?: number
+  index?: number
   label: string
   revenue: number
   orders: number
@@ -50,6 +59,11 @@ export interface HomeDashboard {
     orders: HomeKpiMetric
     average_ticket: HomeKpiMetric
   }
+  revenue_chart?: {
+    granularity: 'hourly' | 'daily'
+    points: HomeChartPoint[]
+  }
+  /** @deprecated prefer revenue_chart */
   hourly_chart: HomeHourlyPoint[]
   channels: {
     period_label: string

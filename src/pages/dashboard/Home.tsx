@@ -43,7 +43,8 @@ export default function Home() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
+    // Só tela cheia de loading na 1ª carga; trocas de filtro mantêm os dados atuais.
+    if (!data) setLoading(true)
     fetchHomeDashboard({
       period,
       from: period === 'custom' ? customFrom : undefined,
@@ -55,7 +56,7 @@ export default function Home() {
       .catch((error) => {
         if (!active) return
         toast.error(getApiErrorMessage(error, 'Não foi possível carregar o início.'))
-        setData(null)
+        if (!data) setData(null)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -64,14 +65,26 @@ export default function Home() {
     return () => {
       active = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- data omitido de propósito (stale-while-revalidate)
   }, [period, customFrom, customTo])
 
-  if (loading || !data) {
+  if (loading && !data) {
     return (
       <div className="space-y-6">
         <Header firstName={firstName} />
         <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center text-sm text-zinc-500">
-          {loading ? 'Carregando visão geral...' : 'Não foi possível carregar o início.'}
+          Carregando visão geral...
+        </div>
+      </div>
+    )
+  }
+
+  if (!data) {
+    return (
+      <div className="space-y-6">
+        <Header firstName={firstName} />
+        <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center text-sm text-zinc-500">
+          Não foi possível carregar o início.
         </div>
       </div>
     )
@@ -91,71 +104,83 @@ export default function Home() {
     <div className="space-y-5">
       <Header firstName={firstName} />
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm xl:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div>
-              <h2 className="text-base font-semibold text-zinc-800">Visão Geral</h2>
-              <p className="text-xs text-zinc-500">{periodLabel}</p>
-            </div>
-            <PeriodFilterBar
-              periods={PERIODS}
-              value={period}
-              onChange={setPeriod}
-              customFrom={customFrom}
-              customTo={customTo}
-              customPickerKey={customPickerKey}
-              onCustomRangeChange={(range) => {
-                setCustomFrom(range.from)
-                setCustomTo(range.to)
-              }}
-              onCustomOpen={() => setCustomPickerKey((value) => value + 1)}
-            />
+      <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-800">Visão Geral</h2>
+            <p className="text-xs text-zinc-500">{periodLabel}</p>
           </div>
-
-          <div className="grid divide-y divide-zinc-100 border-y border-zinc-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            <KpiCell
-              label="Faturamento"
-              value={formatBrl(data.kpis.revenue.value)}
-              change={data.kpis.revenue.change_pct}
-              comparison={data.comparison_label}
-            />
-            <KpiCell
-              label="Pedidos"
-              value={String(data.kpis.orders.value)}
-              change={data.kpis.orders.change_pct}
-              comparison={data.comparison_label}
-            />
-            <KpiCell
-              label="Ticket médio"
-              value={formatBrl(data.kpis.average_ticket.value)}
-              change={data.kpis.average_ticket.change_pct}
-              comparison={data.comparison_label}
-            />
-          </div>
-
-          <div className="p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-medium text-zinc-700">
-                Faturamento por hora
-              </h3>
-              <Link
-                to="/dashboard/analises"
-                className="inline-flex items-center gap-1 text-sm font-medium text-violet-700 hover:text-violet-800"
-              >
-                Ver relatórios
-                <ChevronRight size={14} />
-              </Link>
-            </div>
-            <HourlyLineChart points={data.hourly_chart} />
-          </div>
-        </section>
-
-        <div className="space-y-5">
-          <ChannelsCard channels={data.channels} />
-          <AccumulatedRevenueCard data={data.accumulated_revenue} />
+          <PeriodFilterBar
+            periods={PERIODS}
+            value={period}
+            onChange={setPeriod}
+            customFrom={customFrom}
+            customTo={customTo}
+            customPickerKey={customPickerKey}
+            onCustomRangeChange={(range) => {
+              setCustomFrom(range.from)
+              setCustomTo(range.to)
+            }}
+            onCustomOpen={() => setCustomPickerKey((value) => value + 1)}
+            onClear={() => {
+              const range = defaultDateRange()
+              setCustomFrom(range.from)
+              setCustomTo(range.to)
+              setPeriod('yesterday')
+            }}
+          />
         </div>
-      </div>
+
+        <div className="grid divide-y divide-zinc-100 border-y border-zinc-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <KpiCell
+            label="Faturamento"
+            value={formatBrl(data.kpis.revenue.value)}
+            change={data.kpis.revenue.change_pct}
+            comparison={data.comparison_label}
+          />
+          <KpiCell
+            label="Pedidos"
+            value={String(data.kpis.orders.value)}
+            change={data.kpis.orders.change_pct}
+            comparison={data.comparison_label}
+          />
+          <KpiCell
+            label="Ticket médio"
+            value={formatBrl(data.kpis.average_ticket.value)}
+            change={data.kpis.average_ticket.change_pct}
+            comparison={data.comparison_label}
+          />
+        </div>
+
+        <div className="p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-zinc-700">
+              {data.revenue_chart?.granularity === 'daily'
+                ? 'Faturamento por dia'
+                : 'Faturamento por hora'}
+            </h3>
+            <Link
+              to="/dashboard/analises"
+              className="inline-flex items-center gap-1 text-sm font-medium text-violet-700 hover:text-violet-800"
+            >
+              Ver relatórios
+              <ChevronRight size={14} />
+            </Link>
+          </div>
+          <RevenueLineChart
+            granularity={data.revenue_chart?.granularity ?? 'hourly'}
+            points={
+              data.revenue_chart?.points ??
+              data.hourly_chart.map((point, index) => ({
+                index: point.index ?? point.hour ?? index,
+                label: point.label,
+                revenue: point.revenue,
+                orders: point.orders,
+              }))
+            }
+          />
+        </div>
+      </section>
 
       <div className="grid gap-5 xl:grid-cols-2">
         <section className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
@@ -400,24 +425,39 @@ function ScopeTab({
   )
 }
 
-function HourlyLineChart({
+function RevenueLineChart({
+  granularity,
   points,
 }: {
-  points: HomeDashboard['hourly_chart']
+  granularity: 'hourly' | 'daily'
+  points: Array<{
+    index: number
+    label: string
+    revenue: number
+    orders: number
+  }>
 }) {
   const width = 720
-  const height = 260
-  const pad = { top: 16, right: 16, bottom: 28, left: 56 }
+  const height = 180
+  const pad = { top: 12, right: 12, bottom: 24, left: 52 }
   const innerW = width - pad.left - pad.right
   const innerH = height - pad.top - pad.bottom
   const values = points.map((point) => point.revenue)
   const max = Math.max(...values, 1)
   const niceMax = Math.ceil(max / 4) * 4 || 4
+  const labelStep =
+    granularity === 'hourly'
+      ? 2
+      : points.length > 20
+        ? 3
+        : points.length > 12
+          ? 2
+          : 1
 
   const coords = points.map((point, index) => {
     const x = pad.left + (index / Math.max(points.length - 1, 1)) * innerW
     const y = pad.top + innerH - (point.revenue / niceMax) * innerH
-    return { x, y, point }
+    return { x, y, point, index }
   })
 
   const linePath = coords
@@ -425,8 +465,12 @@ function HourlyLineChart({
     .join(' ')
 
   return (
-    <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${width} ${height}`} className="min-w-full w-full">
+    <div className="mx-auto max-w-3xl overflow-x-auto">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="h-[180px] w-full"
+        preserveAspectRatio="xMidYMid meet"
+      >
         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
           const tick = niceMax * ratio
           const y = pad.top + innerH - ratio * innerH
@@ -458,17 +502,17 @@ function HourlyLineChart({
           d={linePath}
           fill="none"
           stroke="#F15924"
-          strokeWidth={2.5}
+          strokeWidth={2}
           strokeLinejoin="round"
         />
 
-        {coords.map(({ x, y, point }) => (
-          <g key={point.hour}>
-            <circle cx={x} cy={y} r={4} fill="#F15924" />
+        {coords.map(({ x, y, point, index }) => (
+          <g key={`${point.label}-${index}`}>
+            <circle cx={x} cy={y} r={3} fill="#F15924" />
             <title>
               {point.label}: {formatBrl(point.revenue)} ({point.orders} pedidos)
             </title>
-            {point.hour % 2 === 0 && (
+            {index % labelStep === 0 && (
               <text
                 x={x}
                 y={height - 8}
@@ -482,172 +526,5 @@ function HourlyLineChart({
         ))}
       </svg>
     </div>
-  )
-}
-
-function ChannelsCard({
-  channels,
-}: {
-  channels: HomeDashboard['channels']
-}) {
-  const items = channels.items
-  const total = items.reduce((sum, item) => sum + item.orders, 0)
-  const colors = ['#F15924', '#FF8A3C', '#FFC757', '#E94B3C']
-  let cursor = 0
-  const segments = items.map((item, index) => {
-    const start = cursor
-    const sweep = total > 0 ? (item.orders / total) * 360 : 0
-    cursor += sweep
-    return { ...item, start, sweep, color: colors[index % colors.length] }
-  })
-
-  function arcPath(cx: number, cy: number, r: number, start: number, end: number) {
-    const startRad = ((start - 90) * Math.PI) / 180
-    const endRad = ((end - 90) * Math.PI) / 180
-    const x1 = cx + r * Math.cos(startRad)
-    const y1 = cy + r * Math.sin(startRad)
-    const x2 = cx + r * Math.cos(endRad)
-    const y2 = cy + r * Math.sin(endRad)
-    const large = end - start > 180 ? 1 : 0
-    return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`
-  }
-
-  return (
-    <section className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-zinc-800">Canais de venda</h2>
-        <span className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm text-zinc-600">
-          {channels.period_label}
-        </span>
-      </div>
-
-      <div className="flex items-center gap-4">
-        <svg viewBox="0 0 120 120" className="h-28 w-28 shrink-0">
-          {total === 0 ? (
-            <circle cx="60" cy="60" r="44" fill="#F4F4F5" />
-          ) : (
-            segments.map((segment) => (
-              <path
-                key={segment.id}
-                d={arcPath(60, 60, 48, segment.start, segment.start + segment.sweep)}
-                fill={segment.color}
-              />
-            ))
-          )}
-          <circle cx="60" cy="60" r="28" fill="white" />
-        </svg>
-
-        <ul className="min-w-0 flex-1 space-y-2 text-sm">
-          {items.map((item, index) => (
-            <li key={item.id} className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-zinc-700">
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: colors[index % colors.length] }}
-                />
-                {item.name}
-              </span>
-              <span className="font-medium text-zinc-800">
-                {item.share_pct.toLocaleString('pt-BR', {
-                  maximumFractionDigits: 0,
-                })}
-                %
-              </span>
-            </li>
-          ))}
-          {items.length === 0 && (
-            <li className="text-zinc-400">Nenhum pedido no período.</li>
-          )}
-        </ul>
-      </div>
-
-      <p className="mt-4 rounded-md bg-[#FFF6EC] px-3 py-2 text-xs leading-relaxed text-[#252525]">
-        No Apptizer, os pedidos são registrados pelo tablet da mesa/comanda.
-      </p>
-    </section>
-  )
-}
-
-function AccumulatedRevenueCard({
-  data,
-}: {
-  data: HomeDashboard['accumulated_revenue']
-}) {
-  const width = 360
-  const height = 180
-  const pad = { top: 12, right: 12, bottom: 24, left: 44 }
-  const innerW = width - pad.left - pad.right
-  const innerH = height - pad.top - pad.bottom
-
-  const allValues = [
-    ...data.current_month.map((point) => point.cumulative),
-    ...data.previous_month.map((point) => point.cumulative),
-  ]
-  const max = Math.max(...allValues, 1)
-
-  function buildPath(points: typeof data.current_month) {
-    return points
-      .map((point, index) => {
-        const x =
-          pad.left + ((point.day - 1) / Math.max(points.length - 1, 1)) * innerW
-        const y = pad.top + innerH - (point.cumulative / max) * innerH
-        return `${index === 0 ? 'M' : 'L'} ${x} ${y}`
-      })
-      .join(' ')
-  }
-
-  return (
-    <section className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-zinc-800">
-          Faturamento acumulado
-        </h2>
-        <span className="rounded-md border border-zinc-200 px-3 py-1.5 text-sm text-zinc-600">
-          Mês a mês
-        </span>
-      </div>
-
-      <div className="mb-3 flex flex-wrap gap-4 text-xs text-zinc-600">
-        <span className="inline-flex items-center gap-2">
-          <span className="h-0.5 w-5 bg-[#FF8A3C]" />
-          {data.previous_label}
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span className="h-0.5 w-5 bg-[#F15924]" />
-          {data.current_label}
-        </span>
-      </div>
-
-      <div className="overflow-x-auto">
-        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-full w-full">
-          <path
-            d={buildPath(data.previous_month)}
-            fill="none"
-            stroke="#FF8A3C"
-            strokeWidth={2}
-          />
-          <path
-            d={buildPath(data.current_month)}
-            fill="none"
-            stroke="#F15924"
-            strokeWidth={2}
-          />
-          {[1, 10, 20, 31].map((day) => {
-            const x = pad.left + ((day - 1) / 30) * innerW
-            return (
-              <text
-                key={day}
-                x={x}
-                y={height - 6}
-                textAnchor="middle"
-                className="fill-zinc-400 text-[9px]"
-              >
-                {String(day).padStart(2, '0')}
-              </text>
-            )
-          })}
-        </svg>
-      </div>
-    </section>
   )
 }

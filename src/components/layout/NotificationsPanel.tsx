@@ -69,11 +69,11 @@ export function NotificationsPanel({
                   <button
                     type="button"
                     onClick={() => onMarkRead(n.id)}
-                    className="flex w-full items-start gap-3 border-b border-zinc-100 px-4 py-3.5 text-left transition-colors hover:bg-[#FFF6EC]"
+                    className="flex w-full items-start gap-3 border-b border-zinc-100 px-4 py-3.5 text-left transition-colors hover:bg-indigo-50"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-semibold text-[#252525]">{n.title}</p>
+                        <p className="text-sm font-semibold text-zinc-900">{n.title}</p>
                         <span className="shrink-0 text-xs text-zinc-400">{n.createdAt}</span>
                       </div>
                       <p className="mt-1 text-sm leading-snug text-zinc-500">{n.body}</p>

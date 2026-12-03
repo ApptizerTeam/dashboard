@@ -34,6 +34,13 @@ export interface RestaurantEntitlements {
 
 export type BillingCycle = 'monthly' | 'yearly'
 
+export interface InstallmentPlanInfo {
+  total_installments: number
+  paid_installments: number
+  remaining_installments: number
+  current_monthly_cents: number
+}
+
 export interface BillingPricing {
   billing_cycle: BillingCycle
   base_cents: number
@@ -46,6 +53,7 @@ export interface BillingPricing {
   has_stripe_subscription: boolean
   stripe_configured: boolean
   status: string | null
+  installment_plan?: InstallmentPlanInfo | null
 }
 
 export interface BillingAccount {
@@ -57,6 +65,13 @@ export interface BillingAccount {
   cancels_at: string | null
 }
 
+export interface PaymentWarning {
+  status: 'past_due' | 'suspended'
+  due_date: string
+  access_until: string
+  days_remaining: number
+}
+
 export interface StoreBillingOverview {
   subscription: Subscription | null
   plan: Plan | null
@@ -64,6 +79,7 @@ export interface StoreBillingOverview {
   entitlements: RestaurantEntitlements
   pricing: BillingPricing
   billing_account?: BillingAccount
+  payment_warning?: PaymentWarning | null
 }
 
 export async function getStoreBilling(): Promise<StoreBillingOverview> {
@@ -73,15 +89,25 @@ export async function getStoreBilling(): Promise<StoreBillingOverview> {
 
 export async function startBillingCheckout(
   tabletQuantity: number,
-  billingCycle: BillingCycle
+  billingCycle: BillingCycle,
+  installments = 1
 ): Promise<{
   url: string | null
+  client_secret: string | null
+  publishable_key: string | null
   updated: boolean
 }> {
-  const { data } = await api.post<{ url: string | null; updated: boolean }>(
-    '/restaurants/me/billing/checkout',
-    { tablet_quantity: tabletQuantity, billing_cycle: billingCycle }
-  )
+  const { data } = await api.post<{
+    url: string | null
+    client_secret: string | null
+    publishable_key: string | null
+    updated: boolean
+  }>('/restaurants/me/billing/checkout', {
+    tablet_quantity: tabletQuantity,
+    billing_cycle: billingCycle,
+    installments,
+    return_origin: window.location.origin,
+  })
   return data
 }
 

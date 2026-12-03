@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Minus, Plus } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, Minus, Plus } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { toast } from '@/lib/toast'
@@ -14,6 +14,7 @@ import {
   type BillingCycle,
   type BillingPricing,
 } from '@/services/billing'
+import { StripeCheckoutPopup } from '@/components/billing/StripeCheckoutPopup'
 import type { Invoice } from '@/services/adminBilling'
 
 function formatDate(iso: string) {
@@ -71,7 +72,10 @@ export default function PlanosCobrancas() {
   const [account, setAccount] = useState<BillingAccount | null>(null)
   const [tabletQuantity, setTabletQuantity] = useState(0)
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly')
+  const [installments, setInstallments] = useState(1)
   const [saving, setSaving] = useState(false)
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
+  const checkoutWindowRef = useRef<Window | null>(null)
 
   async function load() {
     setLoading(true)
@@ -100,19 +104,94 @@ export default function PlanosCobrancas() {
   }, [])
 
   useEffect(() => {
-    const checkout = searchParams.get('checkout')
-    if (!checkout) return
-    if (checkout === 'success') {
-      toast.success('Pagamento confirmado. A assinatura atualiza em instantes.')
+    const checkoutParam = searchParams.get('checkout')
+    if (!checkoutParam) return
+
+    // Cartão (e cancelamento) podem carregar nesta aba dentro do popup do Stripe.
+    if (window.opener && !window.opener.closed) {
+      try {
+        window.opener.postMessage(
+          { type: 'apptizer-checkout', status: checkoutParam },
+          window.location.origin
+        )
+      } catch {
+        // ignore cross-window errors
+      }
+      window.close()
+      return
     }
-    if (checkout === 'cancel') {
+
+    if (checkoutParam === 'success' || checkoutParam === 'return') {
+      toast.success(
+        'Pagamento confirmado ou em processamento. A assinatura atualiza em instantes.'
+      )
+      setCheckoutUrl(null)
+      void load()
+    }
+    if (checkoutParam === 'cancel') {
       toast.info('Pagamento cancelado.')
+      setCheckoutUrl(null)
     }
     const next = new URLSearchParams(searchParams)
     next.delete('checkout')
+    next.delete('session_id')
     setSearchParams(next, { replace: true })
-    void load()
   }, [searchParams, setSearchParams])
+
+  useEffect(() => {
+    if (!checkoutUrl) return
+
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return
+      if (event.data?.type !== 'apptizer-checkout') return
+      setCheckoutUrl(null)
+      if (event.data.status === 'cancel') {
+        toast.info('Pagamento cancelado.')
+      } else {
+        toast.success(
+          'Pagamento confirmado ou em processamento. A assinatura atualiza em instantes.'
+        )
+      }
+      void load()
+    }
+
+    const timer = window.setInterval(() => {
+      const win = checkoutWindowRef.current
+      if (win && win.closed) {
+        checkoutWindowRef.current = null
+        setCheckoutUrl((current) => {
+          if (!current) return current
+          toast.info(
+            'Janela do Stripe fechada. Se gerou boleto ou Pix, a assinatura libera após a confirmação.'
+          )
+          void load()
+          return null
+        })
+      }
+    }, 700)
+
+    window.addEventListener('message', onMessage)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('message', onMessage)
+    }
+  }, [checkoutUrl])
+
+  function openCheckoutWindow(url: string) {
+    const win = window.open(
+      url,
+      'apptizer_stripe_checkout',
+      'popup=yes,width=520,height=760,scrollbars=yes,resizable=yes'
+    )
+    if (!win) {
+      toast.error(
+        'O navegador bloqueou a janela do pagamento. Permita pop-ups para este site e tente de novo.'
+      )
+      return null
+    }
+    checkoutWindowRef.current = win
+    return win
+  }
 
   async function handleBilling() {
     if (!pricing) return
@@ -124,9 +203,14 @@ export default function PlanosCobrancas() {
     }
     setSaving(true)
     try {
-      const result = await startBillingCheckout(tabletQuantity, billingCycle)
+      const result = await startBillingCheckout(
+        tabletQuantity,
+        billingCycle,
+        billingCycle === 'yearly' ? installments : 1
+      )
       if (result.url) {
-        window.location.assign(result.url)
+        const win = openCheckoutWindow(result.url)
+        if (win) setCheckoutUrl(result.url)
         return
       }
       toast.success('Quantidade de tablets atualizada na cobrança.')
@@ -148,40 +232,39 @@ export default function PlanosCobrancas() {
 
   return (
     <div className="space-y-5">
-      <section className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-semibold text-zinc-900">Plano atual</h2>
-        {planName ? (
-          <div className="mt-4 space-y-4">
-            <div>
-              <p className="text-xl font-bold text-zinc-900">{planName}</p>
-              {subscriptionStatus && (
-                <p className="mt-1 text-sm text-zinc-600">
-                  Status:{' '}
-                  <span className="font-medium">
-                    {subscriptionStatusLabel(subscriptionStatus)}
-                  </span>
-                </p>
-              )}
-              {periodEnd && (
-                <p className="text-xs text-zinc-400">
-                  Válido até {formatDate(periodEnd.slice(0, 10))}
-                </p>
-              )}
-            </div>
+      {checkoutUrl && (
+        <StripeCheckoutPopup
+          checkoutUrl={checkoutUrl}
+          onReopen={() => {
+            openCheckoutWindow(checkoutUrl)
+          }}
+          onClose={() => {
+            setCheckoutUrl(null)
+            void load()
+          }}
+        />
+      )}
 
-            {pricing && (
-              <BillingSummary
-                pricing={pricing}
-                billingCycle={billingCycle}
-                tabletQuantity={tabletQuantity}
-                saving={saving}
-                onCycleChange={setBillingCycle}
-                onQuantityChange={setTabletQuantity}
-                onConfirm={() => {
-                  void handleBilling()
-                }}
-              />
-            )}
+      <section className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-semibold text-zinc-900">Alterar plano e cobrança</h2>
+        {planName && pricing ? (
+          <div className="mt-4">
+            <BillingSummary
+              pricing={pricing}
+              billingCycle={billingCycle}
+              installments={installments}
+              tabletQuantity={tabletQuantity}
+              saving={saving}
+              onCycleChange={(cycle) => {
+                setBillingCycle(cycle)
+                if (cycle === 'monthly') setInstallments(1)
+              }}
+              onInstallmentsChange={setInstallments}
+              onQuantityChange={setTabletQuantity}
+              onConfirm={() => {
+                void handleBilling()
+              }}
+            />
           </div>
         ) : (
           <p className="mt-2 text-sm text-zinc-500">
@@ -190,22 +273,31 @@ export default function PlanosCobrancas() {
         )}
       </section>
 
-      <BillingAccountCard
-        account={
-          account ?? {
-            cnpj: null,
-            email: null,
-            payment_method: null,
-            started_at: startedAt,
-            cancel_at_period_end: false,
-            cancels_at: null,
+      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <SubscriptionDetailsCard
+          planName={planName}
+          status={subscriptionStatus}
+          pricing={pricing}
+          periodEnd={periodEnd}
+        />
+
+        <BillingAccountCard
+          account={
+            account ?? {
+              cnpj: null,
+              email: null,
+              payment_method: null,
+              started_at: startedAt,
+              cancel_at_period_end: false,
+              cancels_at: null,
+            }
           }
-        }
-        status={subscriptionStatus}
-        onChanged={() => {
-          void load()
-        }}
-      />
+          status={subscriptionStatus}
+          onChanged={() => {
+            void load()
+          }}
+        />
+      </div>
 
       <section className="rounded-lg border border-zinc-200 bg-white shadow-sm">
         <div className="border-b border-zinc-100 px-4 py-3">
@@ -283,6 +375,105 @@ export default function PlanosCobrancas() {
   )
 }
 
+function SubscriptionDetailsCard({
+  planName,
+  status,
+  pricing,
+  periodEnd,
+}: {
+  planName: string | null
+  status: string | null
+  pricing: BillingPricing | null
+  periodEnd: string | null
+}) {
+  const currentCycle: BillingCycle =
+    pricing?.billing_cycle === 'yearly' ? 'yearly' : 'monthly'
+  const prices = pricing ? cyclePrices(pricing, currentCycle) : null
+  const tabletQuantity = pricing?.tablet_quantity ?? 0
+  const totalCents = prices
+    ? prices.base_cents + prices.tablet_unit_cents * tabletQuantity
+    : null
+  const installmentPlan = pricing?.installment_plan ?? null
+  const periodLabel = currentCycle === 'yearly' ? 'ano' : 'mês'
+
+  return (
+    <section className="flex h-full flex-col rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
+      <h2 className="text-base font-semibold text-zinc-900">Detalhes da assinatura</h2>
+      {!planName || !pricing ? (
+        <p className="mt-4 text-sm text-zinc-500">
+          Nenhuma assinatura ativa no momento.
+        </p>
+      ) : (
+        <dl className="mt-4 space-y-3 text-sm">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-zinc-500">Plano {planName}</dt>
+            <dd className="font-medium text-zinc-800">
+              {status ? subscriptionStatusLabel(status) : '—'}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-zinc-500">Período de cobrança</dt>
+            <dd className="text-zinc-800">
+              {installmentPlan
+                ? `Anual em ${installmentPlan.total_installments}x`
+                : currentCycle === 'yearly'
+                  ? 'Anual'
+                  : 'Mensal'}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-zinc-500">
+              Cardápio em Tablet
+              {tabletQuantity > 0 ? ` (${tabletQuantity})` : ''}
+            </dt>
+            <dd className="inline-flex items-center gap-1.5 text-zinc-800">
+              {tabletQuantity > 0 ? 'Incluso' : 'Não contratado'}
+              {tabletQuantity > 0 && (
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
+                  <Check size={10} strokeWidth={3} />
+                </span>
+              )}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="font-semibold text-zinc-900">
+              {installmentPlan ? 'Parcela atual' : 'Total da fatura'}
+            </dt>
+            <dd className="font-semibold text-zinc-900">
+              {installmentPlan
+                ? `${formatPriceCents(installmentPlan.current_monthly_cents)}/mês`
+                : totalCents != null
+                  ? `${formatPriceCents(totalCents)}/${periodLabel}`
+                  : '—'}
+            </dd>
+          </div>
+          {installmentPlan && totalCents != null && (
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-zinc-500">Total do plano anual</dt>
+              <dd className="text-zinc-800">{formatPriceCents(totalCents)}</dd>
+            </div>
+          )}
+          {installmentPlan && (
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-zinc-500">Parcelas</dt>
+              <dd className="text-zinc-800">
+                {installmentPlan.paid_installments} de{' '}
+                {installmentPlan.total_installments} pagas
+              </dd>
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-zinc-500">Próxima cobrança em</dt>
+            <dd className="text-zinc-800">
+              {periodEnd ? formatDate(periodEnd.slice(0, 10)) : '—'}
+            </dd>
+          </div>
+        </dl>
+      )}
+    </section>
+  )
+}
+
 function monthlyPrices(pricing: BillingPricing): {
   base_cents: number
   tablet_unit_cents: number
@@ -315,17 +506,21 @@ function cyclePrices(
 function BillingSummary({
   pricing,
   billingCycle,
+  installments,
   tabletQuantity,
   saving,
   onCycleChange,
+  onInstallmentsChange,
   onQuantityChange,
   onConfirm,
 }: {
   pricing: BillingPricing
   billingCycle: BillingCycle
+  installments: number
   tabletQuantity: number
   saving: boolean
   onCycleChange: (cycle: BillingCycle) => void
+  onInstallmentsChange: (value: number) => void
   onQuantityChange: (quantity: number) => void
   onConfirm: () => void
 }) {
@@ -344,6 +539,34 @@ function BillingSummary({
     tabletQuantity === pricing.tablet_quantity &&
     billingCycle === (pricing.billing_cycle ?? 'monthly')
   const periodLabel = billingCycle === 'yearly' ? 'ano' : 'mês'
+  const installmentPlan = pricing.installment_plan ?? null
+  const isInstallmentUpgrade =
+    Boolean(installmentPlan) &&
+    billingCycle === 'yearly' &&
+    pricing.billing_cycle === 'yearly' &&
+    tabletQuantity !== pricing.tablet_quantity
+  const extraTablets = Math.max(0, tabletQuantity - pricing.tablet_quantity)
+  const remaining = installmentPlan?.remaining_installments ?? 1
+  const upgradeDeltaCents =
+    extraTablets > 0
+      ? Math.round(
+          (extraTablets * cyclePrices(pricing, 'yearly').tablet_unit_cents * remaining) /
+            12
+        )
+      : 0
+  const upgradeParcelCents =
+    remaining > 0 ? Math.round(upgradeDeltaCents / remaining) : upgradeDeltaCents
+  const installmentOptions = isInstallmentUpgrade
+    ? [1, remaining]
+    : [1, 2, 3, 4, 6, 10, 12]
+  const installmentCents =
+    billingCycle === 'yearly' && installments > 1
+      ? isInstallmentUpgrade
+        ? upgradeParcelCents
+        : Math.round(total / installments)
+      : isInstallmentUpgrade
+        ? upgradeDeltaCents
+        : total
 
   return (
     <div className="rounded-md border border-zinc-100 bg-zinc-50 p-4">
@@ -394,10 +617,79 @@ function BillingSummary({
         <span>Total {billingCycle === 'yearly' ? 'anual' : 'mensal'}</span>
         <span>{formatPriceCents(total)}</span>
       </div>
-      {billingCycle === 'yearly' && savings > 0 && (
+      {billingCycle === 'yearly' && savings > 0 && !isInstallmentUpgrade && (
         <p className="mt-2 text-xs text-emerald-700">
           Economia de {formatPriceCents(savings)}: um mês do plano. O tablet é cobrado nos 12 meses.
         </p>
+      )}
+
+      {installmentPlan && billingCycle === 'yearly' && (
+        <p className="mt-3 rounded-md bg-white px-3 py-2 text-xs text-zinc-600 ring-1 ring-zinc-200">
+          Parcelamento ativo: {installmentPlan.paid_installments} de{' '}
+          {installmentPlan.total_installments} pagas. Restam{' '}
+          {installmentPlan.remaining_installments} cobrança(s) de{' '}
+          {formatPriceCents(installmentPlan.current_monthly_cents)}.
+        </p>
+      )}
+
+      {isInstallmentUpgrade && extraTablets > 0 && (
+        <p className="mt-3 rounded-md bg-indigo-50 px-3 py-2 text-xs text-indigo-800 ring-1 ring-indigo-100">
+          Você já pagou parte do plano com {pricing.tablet_quantity} tablet(s). Ao adicionar{' '}
+          {extraTablets}, cobramos só a diferença ({formatPriceCents(upgradeDeltaCents)}), sem
+          reiniciar as {installmentPlan?.total_installments}x.
+        </p>
+      )}
+
+      {billingCycle === 'yearly' && (
+        <div className="mt-4">
+          <label className="text-sm font-medium text-zinc-800" htmlFor="installments">
+            {isInstallmentUpgrade
+              ? 'Como pagar a diferença dos tablets'
+              : 'Forma de cobrança do anual'}
+          </label>
+          <select
+            id="installments"
+            value={
+              isInstallmentUpgrade
+                ? installments > 1
+                  ? remaining
+                  : 1
+                : installments
+            }
+            onChange={(event) => onInstallmentsChange(Number(event.target.value))}
+            className="mt-1.5 h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-800"
+          >
+            {installmentOptions.map((option) => (
+              <option key={option} value={option}>
+                {isInstallmentUpgrade
+                  ? option === 1
+                    ? `À vista — ${formatPriceCents(upgradeDeltaCents)}`
+                    : `Parcelar nas ${remaining}x restantes — ${formatPriceCents(upgradeParcelCents)}/mês`
+                  : option === 1
+                    ? `À vista — ${formatPriceCents(total)}`
+                    : `${option}x de ${formatPriceCents(Math.round(total / option))}`}
+              </option>
+            ))}
+          </select>
+          {isInstallmentUpgrade ? (
+            <p className="mt-1.5 text-xs text-zinc-500">
+              {installments > 1
+                ? `A diferença entra nas ${remaining} cobranças que faltam. O valor já pago das parcelas anteriores não é cobrado de novo.`
+                : 'Paga a diferença agora; as parcelas originais dos tablets já contratados continuam iguais.'}
+            </p>
+          ) : installments > 1 ? (
+            <p className="mt-1.5 text-xs text-zinc-500">
+              {installments} cobranças mensais de {formatPriceCents(installmentCents)} (cartão ou
+              boleto a cada mês). Acesso por 12 meses. Boleto não parcela o valor em um único
+              documento.
+            </p>
+          ) : (
+            <p className="mt-1.5 text-xs text-zinc-500">
+              Um único pagamento do valor anual (cartão, Pix ou boleto). No boleto, o valor sai
+              inteiro em um só documento.
+            </p>
+          )}
+        </div>
       )}
 
       <TabletQuantityStepper
@@ -418,9 +710,18 @@ function BillingSummary({
           ? 'Salvando...'
           : unchanged
             ? 'Cobrança atualizada'
-            : pricing.has_stripe_subscription
-              ? `Atualizar para ${formatPriceCents(total)} / ${periodLabel}`
-              : `Pagar ${formatPriceCents(total)} / ${periodLabel}`}
+            : isInstallmentUpgrade && extraTablets > 0
+              ? installments > 1
+                ? `Parcelar diferença em ${remaining}x de ${formatPriceCents(upgradeParcelCents)}`
+                : `Pagar diferença ${formatPriceCents(upgradeDeltaCents)}`
+              : isInstallmentUpgrade
+                ? 'Atualizar quantidade de tablets'
+                : billingCycle === 'yearly' && installments > 1
+                  ? `Pagar ${installments}x de ${formatPriceCents(installmentCents)}`
+                  : pricing.has_stripe_subscription &&
+                      billingCycle === (pricing.billing_cycle ?? 'monthly')
+                    ? `Atualizar para ${formatPriceCents(total)} / ${periodLabel}`
+                    : `Pagar ${formatPriceCents(total)} / ${periodLabel}`}
       </button>
       {!pricing.stripe_configured && (
         <p className="mt-2 text-xs text-amber-700">
@@ -478,19 +779,21 @@ function BillingAccountCard({
 
   return (
     <>
-      <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
-        <div className="px-5 py-4">
-          <h2 className="text-sm font-semibold text-zinc-900">Dados de cobrança</h2>
-          <dl className="mt-4 text-sm">
+      <section className="flex h-full flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+        <div className="flex flex-1 flex-col px-5 py-4">
+          <h2 className="text-base font-semibold text-zinc-900">Dados de cobrança</h2>
+          <dl className="mt-4 space-y-3 text-sm">
             <div className="flex items-center justify-between gap-4">
-              <dt className="text-zinc-600">E-mail</dt>
+              <dt className="text-zinc-500">E-mail</dt>
               <dd className="text-right text-zinc-800">{account.email ?? 'Não informado'}</dd>
             </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-zinc-500">Forma de pagamento</dt>
+              <dd className="text-right text-zinc-800">
+                {account.payment_method ?? 'Não cadastrada'}
+              </dd>
+            </div>
           </dl>
-          <h3 className="mt-5 text-sm font-semibold text-zinc-900">Forma de pagamento</h3>
-          <p className="mt-3 text-sm text-zinc-700">
-            {account.payment_method ?? 'Não cadastrada'}
-          </p>
         </div>
         <button
           type="button"
@@ -498,24 +801,24 @@ function BillingAccountCard({
           onClick={() => {
             void changePaymentMethod()
           }}
-          className="w-full cursor-pointer border-t border-zinc-200 px-5 py-3 text-left text-sm font-medium text-indigo-600 hover:bg-zinc-50 disabled:opacity-60"
+          className="mt-auto w-full cursor-pointer border-t border-zinc-200 px-5 py-3 text-left text-sm font-medium text-indigo-600 hover:bg-zinc-50 disabled:opacity-60"
         >
           {openingPortal ? 'Abrindo...' : 'Alterar forma de pagamento'}
         </button>
       </section>
 
-      <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
-        <div className="px-5 py-4">
-          <h2 className="text-sm font-semibold text-zinc-900">Status da assinatura</h2>
+      <section className="flex h-full flex-col overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+        <div className="flex flex-1 flex-col px-5 py-4">
+          <h2 className="text-base font-semibold text-zinc-900">Status da assinatura</h2>
           <dl className="mt-4 space-y-3 text-sm">
             <div className="flex items-center justify-between gap-4">
-              <dt className="text-zinc-600">Status</dt>
+              <dt className="text-zinc-500">Status</dt>
               <dd className="text-zinc-800">
                 {accountStatusLabel(status, account.cancel_at_period_end)}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4">
-              <dt className="text-zinc-600">Data de início</dt>
+              <dt className="text-zinc-500">Data de início</dt>
               <dd className="text-zinc-800">
                 {account.started_at
                   ? formatDate(account.started_at.slice(0, 10))
@@ -524,7 +827,7 @@ function BillingAccountCard({
             </div>
             {account.cancel_at_period_end && account.cancels_at && (
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-zinc-600">Encerra em</dt>
+                <dt className="text-zinc-500">Encerra em</dt>
                 <dd className="text-zinc-800">
                   {formatDate(account.cancels_at.slice(0, 10))}
                 </dd>
@@ -536,7 +839,7 @@ function BillingAccountCard({
           <button
             type="button"
             onClick={() => setCancelOpen(true)}
-            className="w-full cursor-pointer border-t border-zinc-200 px-5 py-3 text-left text-sm font-medium text-indigo-600 hover:bg-zinc-50"
+            className="mt-auto w-full cursor-pointer border-t border-zinc-200 px-5 py-3 text-left text-sm font-medium text-indigo-600 hover:bg-zinc-50"
           >
             Cancelar assinatura
           </button>
@@ -637,11 +940,11 @@ function TabletQuantityStepper({
           </button>
         </div>
       </div>
-      <p className="mt-3 text-xs text-zinc-500">
-        {minimum > 0
-          ? `${minimum} já cadastrado(s) no salão. A quantidade não pode ficar abaixo disso.`
-          : 'Nenhum tablet cadastrado ainda. Você pode contratar a partir de 0 e aumentar quando vincular os aparelhos.'}
-      </p>
+      {minimum > 0 && (
+        <p className="mt-3 text-xs text-zinc-500">
+          {minimum} já cadastrado(s) no salão. A quantidade não pode ficar abaixo disso.
+        </p>
+      )}
     </div>
   )
 }

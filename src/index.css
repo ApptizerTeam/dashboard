@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
+    --background: 210 20% 98%;
     --foreground: 222.2 84% 4.9%;
     --card: 0 0% 100%;
     --card-foreground: 222.2 84% 4.9%;
@@ -29,33 +29,71 @@
     --chart-3: 197 37% 24%;
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
+
+    --zinc-50: 250 250 250;
+    --zinc-100: 244 244 245;
+    --zinc-200: 228 228 231;
+    --zinc-300: 212 212 216;
+    --zinc-400: 161 161 170;
+    --zinc-500: 113 113 122;
+    --zinc-600: 82 82 91;
+    --zinc-700: 63 63 70;
+    --zinc-800: 39 39 42;
+    --zinc-900: 24 24 27;
+    --zinc-950: 9 9 11;
+
+    --brand-50: 255 246 236;
+    --brand-100: 255 232 212;
+    --brand-200: 255 208 176;
+
+    --surface: 255 255 255;
+    --page: 248 249 250;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
+    --background: 240 6% 10%;
     --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
+    --card: 240 5% 12%;
     --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
+    --popover: 240 5% 12%;
     --popover-foreground: 210 40% 98%;
     --primary: 210 40% 98%;
     --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
+    --secondary: 240 4% 16%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
+    --muted: 240 4% 16%;
     --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
+    --accent: 240 4% 16%;
     --accent-foreground: 210 40% 98%;
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
+    --border: 240 4% 18%;
+    --input: 240 4% 18%;
     --ring: 212.7 26.8% 83.9%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
     --chart-3: 30 80% 55%;
     --chart-4: 280 65% 60%;
     --chart-5: 340 75% 55%;
+
+    --zinc-50: 24 24 27;
+    --zinc-100: 39 39 42;
+    --zinc-200: 63 63 70;
+    --zinc-300: 82 82 91;
+    --zinc-400: 161 161 170;
+    --zinc-500: 161 161 170;
+    --zinc-600: 212 212 216;
+    --zinc-700: 228 228 231;
+    --zinc-800: 244 244 245;
+    --zinc-900: 250 250 250;
+    --zinc-950: 255 255 255;
+
+    --brand-50: 41 28 22;
+    --brand-100: 58 36 28;
+    --brand-200: 90 48 32;
+
+    --surface: 24 24 27;
+    --page: 18 18 20;
   }
 }
 
@@ -64,6 +102,67 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
+}
+
+/* Remapeia superfícies brancas sem afetar text-white / overlays. */
+.bg-white {
+  background-color: rgb(var(--surface) / var(--tw-bg-opacity, 1));
+}
+
+.hover\:bg-white:hover {
+  background-color: rgb(var(--surface) / var(--tw-bg-opacity, 1));
+}
+
+.bg-page {
+  background-color: rgb(var(--page) / 1);
+}
+
+/*
+ * Zinc 600–900 viram texto claro no dark, mas vários chips usam
+ * bg-zinc-* como tinta escura — mantém o fundo original nesses cases.
+ */
+.dark .bg-zinc-600 {
+  background-color: rgb(82 82 91 / var(--tw-bg-opacity, 1));
+}
+.dark .hover\:bg-zinc-600:hover {
+  background-color: rgb(82 82 91 / var(--tw-bg-opacity, 1));
+}
+.dark .bg-zinc-700 {
+  background-color: rgb(63 63 70 / var(--tw-bg-opacity, 1));
+}
+.dark .hover\:bg-zinc-700:hover {
+  background-color: rgb(63 63 70 / var(--tw-bg-opacity, 1));
+}
+.dark .bg-zinc-800 {
+  background-color: rgb(39 39 42 / var(--tw-bg-opacity, 1));
+}
+.dark .hover\:bg-zinc-800:hover {
+  background-color: rgb(39 39 42 / var(--tw-bg-opacity, 1));
+}
+.dark .bg-zinc-900 {
+  background-color: rgb(24 24 27 / var(--tw-bg-opacity, 1));
+}
+.dark .hover\:bg-zinc-900:hover {
+  background-color: rgb(24 24 27 / var(--tw-bg-opacity, 1));
+}
+
+/* Soft brand surfaces used via arbitrary hex in pages. */
+.dark .bg-\[\#FFF6EC\],
+.dark .hover\:bg-\[\#FFF6EC\]:hover {
+  background-color: rgb(var(--brand-50) / 1);
+}
+
+.dark .bg-\[\#FFE8D4\],
+.dark .hover\:bg-\[\#FFE8D4\]:hover {
+  background-color: rgb(var(--brand-100) / 1);
+}
+
+.dark .border-\[\#FFD0B0\] {
+  border-color: rgb(var(--brand-200) / 1);
+}
+
+.dark .text-\[\#252525\] {
+  color: rgb(var(--zinc-900) / 1);
 }

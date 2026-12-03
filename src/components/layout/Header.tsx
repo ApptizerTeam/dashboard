@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, Landmark, User, ChevronDown } from 'lucide-react'
+import { Bell, Landmark, User, ChevronDown, Moon, Sun } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { useTheme } from '@/contexts/ThemeContext'
 import {
   NotificationsPanel,
   type Notification,
@@ -54,6 +55,7 @@ const MOCK_NOTIFICATIONS: Notification[] = [
 
 export function Header() {
   const { user, logout } = useAuth()
+  const { isDark, toggleTheme } = useTheme()
   const navigate = useNavigate()
   const salonEdit = useSalonEditOptional()
   const { entitlements } = useStoreEntitlements()
@@ -139,7 +141,7 @@ export function Header() {
 
   return (
     <>
-      <header className="flex h-14 w-full items-center justify-between border-b bg-white px-6 shrink-0">
+      <header className="flex h-14 w-full shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-6">
         {/* Logo */}
         <button
           type="button"
@@ -153,7 +155,11 @@ export function Header() {
           className="cursor-pointer"
           aria-label="Ir para o início"
         >
-          <img src="/brand/logo.png" alt="Apptizer" className="h-11 w-auto" />
+          <img
+            src="/brand/logo.png"
+            alt="Apptizer"
+            className={cn('h-11 w-auto', isDark && 'brightness-0 invert')}
+          />
         </button>
 
         {/* Ações à direita */}
@@ -166,15 +172,15 @@ export function Header() {
             className={cn(
               'flex items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 shadow-sm transition-colors',
               storeOpen
-                ? 'border-green-500 hover:bg-green-50'
-                : 'border-red-500 hover:bg-red-50'
+                ? 'border-green-500 hover:bg-green-50 dark:hover:bg-green-950/40'
+                : 'border-red-500 hover:bg-red-50 dark:hover:bg-red-950/40'
             )}
           >
             <div className="relative">
               <Landmark size={20} className="text-zinc-600" />
               <span
                 className={cn(
-                  'absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-1 ring-white',
+                  'absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full ring-1 ring-white dark:ring-zinc-900',
                   storeOpen ? 'bg-green-500' : 'bg-red-500'
                 )}
               />
@@ -182,11 +188,21 @@ export function Header() {
             {storeOpen ? 'Loja' : 'Fechada'}
           </button>
 
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="relative flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-indigo-50 hover:text-indigo-600"
+            aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
+            title={isDark ? 'Modo claro' : 'Modo escuro'}
+          >
+            {isDark ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+
           {/* Sino */}
           <button
             type="button"
             onClick={() => setPanelOpen(true)}
-            className="relative flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
+            className="relative flex h-8 w-8 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-indigo-50 hover:text-indigo-600"
             aria-label="Abrir notificações"
           >
             <Bell size={18} />

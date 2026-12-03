@@ -100,7 +100,7 @@ export function AdminSidebar({ isOpen }: AdminSidebarProps) {
             onClick={() => void logout()}
             title={!isOpen ? 'Sair' : undefined}
             className={cn(
-              'flex w-full cursor-pointer items-center rounded-md px-3 py-2 text-sm text-zinc-500 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]',
+              'flex w-full cursor-pointer items-center rounded-md px-3 py-2 text-sm text-zinc-500 transition-colors hover:bg-indigo-50 hover:text-indigo-600',
               isOpen ? 'gap-2' : 'justify-center'
             )}
           >
@@ -136,8 +136,8 @@ function NavItem({
           'mx-2 flex items-center rounded-md px-3 py-2 text-sm transition-colors',
           isOpen ? 'gap-2' : 'justify-center',
           isActive
-            ? 'bg-[#FFF6EC] font-medium text-[#E94B3C]'
-            : 'text-zinc-600 hover:bg-[#FFF6EC] hover:text-[#E94B3C]'
+            ? 'bg-indigo-50 font-medium text-indigo-600'
+            : 'text-zinc-600 hover:bg-indigo-50 hover:text-indigo-600'
         )
       }
     >

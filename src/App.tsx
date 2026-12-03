@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from '@/contexts/AuthContext'
+import { ThemeProvider } from '@/contexts/ThemeContext'
 import { PrivateRoute } from '@/routes/PrivateRoute'
 import { AdminRoute } from '@/routes/AdminRoute'
 import { StoreRoute } from '@/routes/StoreRoute'
@@ -32,6 +33,7 @@ import NotFound from '@/pages/NotFound'
 export default function App() {
   return (
     <BrowserRouter>
+      <ThemeProvider>
       <AuthProvider>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
@@ -108,6 +110,7 @@ export default function App() {
         </Routes>
         <Toaster />
       </AuthProvider>
+      </ThemeProvider>
     </BrowserRouter>
   )
 }

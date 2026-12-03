@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { getStoreBilling, type RestaurantEntitlements } from '@/services/billing'
+import {
+  getStoreBilling,
+  type PaymentWarning,
+  type RestaurantEntitlements,
+} from '@/services/billing'
 
 const DEFAULT_ENTITLEMENTS: RestaurantEntitlements = {
   plan: null,
@@ -29,6 +33,9 @@ const DEFAULT_ENTITLEMENTS: RestaurantEntitlements = {
 export function useStoreEntitlements() {
   const [entitlements, setEntitlements] =
     useState<RestaurantEntitlements>(DEFAULT_ENTITLEMENTS)
+  const [paymentWarning, setPaymentWarning] = useState<PaymentWarning | null>(
+    null
+  )
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -39,10 +46,12 @@ export function useStoreEntitlements() {
         const data = await getStoreBilling()
         if (!cancelled) {
           setEntitlements(data.entitlements)
+          setPaymentWarning(data.payment_warning ?? null)
         }
       } catch {
         if (!cancelled) {
           setEntitlements(DEFAULT_ENTITLEMENTS)
+          setPaymentWarning(null)
         }
       } finally {
         if (!cancelled) setLoading(false)
@@ -54,5 +63,5 @@ export function useStoreEntitlements() {
     }
   }, [])
 
-  return { entitlements, loading }
+  return { entitlements, paymentWarning, loading }
 }

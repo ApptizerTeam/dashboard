@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -70,38 +71,67 @@ export function DateRangePicker({
   onChange,
   defaultOpen = false,
   buttonClassName,
+  /** Abre sem intervalo pré-selecionado (não reusa filtro antigo). */
+  startEmpty = false,
+  /** Só o calendário — sem botão extra de período. */
+  hideTrigger = false,
+  /** Âncora para posicionar o painel (ex.: botão Personalizar). */
+  anchorRef,
+  onClose,
 }: {
   from: Date
   to: Date
   onChange: (range: { from: Date; to: Date }) => void
   defaultOpen?: boolean
   buttonClassName?: string
+  startEmpty?: boolean
+  hideTrigger?: boolean
+  anchorRef?: RefObject<HTMLElement | null>
+  onClose?: () => void
 }) {
   const [open, setOpen] = useState(defaultOpen)
-  const [cursor, setCursor] = useState(
-    () => new Date(from.getFullYear(), from.getMonth(), 1)
+  const [cursor, setCursor] = useState(() => {
+    if (startEmpty) {
+      const now = new Date()
+      return new Date(now.getFullYear(), now.getMonth(), 1)
+    }
+    return new Date(from.getFullYear(), from.getMonth(), 1)
+  })
+  const [draftFrom, setDraftFrom] = useState<Date | null>(
+    startEmpty ? null : from
   )
-  const [draftFrom, setDraftFrom] = useState<Date | null>(from)
-  const [draftTo, setDraftTo] = useState<Date | null>(to)
+  const [draftTo, setDraftTo] = useState<Date | null>(startEmpty ? null : to)
   const [panelStyle, setPanelStyle] = useState<CSSProperties>({})
   const root = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
 
+  function close() {
+    setOpen(false)
+    onClose?.()
+  }
+
   useEffect(() => {
     if (!open) return
+    if (startEmpty) {
+      setDraftFrom(null)
+      setDraftTo(null)
+      const now = new Date()
+      setCursor(new Date(now.getFullYear(), now.getMonth(), 1))
+      return
+    }
     setDraftFrom(from)
     setDraftTo(to)
     setCursor(new Date(from.getFullYear(), from.getMonth(), 1))
-  }, [open, from, to])
+  }, [open, from, to, startEmpty])
 
   useLayoutEffect(() => {
     if (!open) return
 
     function placePanel() {
-      const button = buttonRef.current
-      if (!button) return
-      const rect = button.getBoundingClientRect()
+      const anchor = anchorRef?.current ?? buttonRef.current
+      if (!anchor) return
+      const rect = anchor.getBoundingClientRect()
       const sideBySide = window.innerWidth >= 640
       const panelWidth = sideBySide
         ? Math.min(560, window.innerWidth - 24)
@@ -131,7 +161,7 @@ export function DateRangePicker({
       window.removeEventListener('resize', placePanel)
       window.removeEventListener('scroll', placePanel, true)
     }
-  }, [open])
+  }, [open, anchorRef])
 
   useEffect(() => {
     if (!open) return
@@ -139,11 +169,13 @@ export function DateRangePicker({
       const target = event.target as Node
       if (root.current?.contains(target)) return
       if (panelRef.current?.contains(target)) return
-      setOpen(false)
+      if (anchorRef?.current?.contains(target)) return
+      close()
     }
     document.addEventListener('mousedown', handleClick)
     return () => document.removeEventListener('mousedown', handleClick)
-  }, [open])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, anchorRef])
 
   function pickDay(day: Date) {
     if (!draftFrom || (draftFrom && draftTo)) {
@@ -169,19 +201,23 @@ export function DateRangePicker({
   const monthB = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1)
 
   return (
-    <div ref={root} className="relative">
-      <button
-        ref={buttonRef}
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        className={cn(
-          'inline-flex h-10 cursor-pointer items-center gap-2 rounded-md bg-violet-600 px-3 text-sm font-medium text-white hover:bg-violet-700',
-          buttonClassName
-        )}
-      >
-        <CalendarDays size={14} />
-        {formatDateBr(from)} - {formatDateBr(to)}
-      </button>
+    <div ref={root} className={hideTrigger ? 'contents' : 'relative'}>
+      {!hideTrigger && (
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={() => setOpen((value) => !value)}
+          className={cn(
+            'inline-flex h-10 cursor-pointer items-center gap-2 rounded-md bg-violet-600 px-3 text-sm font-medium text-white hover:bg-violet-700',
+            buttonClassName
+          )}
+        >
+          <CalendarDays size={14} />
+          {draftFrom && draftTo
+            ? `${formatDateBr(draftFrom)} - ${formatDateBr(draftTo)}`
+            : `${formatDateBr(from)} - ${formatDateBr(to)}`}
+        </button>
+      )}
 
       {open &&
         createPortal(
@@ -258,7 +294,7 @@ export function DateRangePicker({
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={close}
                 className="h-9 cursor-pointer rounded-md border border-zinc-300 px-3 text-sm text-zinc-700 hover:bg-zinc-50"
               >
                 Cancelar

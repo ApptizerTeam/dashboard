@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
 import { ImpersonationBanner } from '@/components/layout/ImpersonationBanner'
+import { BillingPaymentBanner } from '@/components/layout/BillingPaymentBanner'
 import { SalonEditProvider } from '@/contexts/SalonEditContext'
 
 const SIDEBAR_OPEN_W = 240   // w-60 em px
@@ -16,14 +17,12 @@ export default function Dashboard() {
     <SalonEditProvider>
       <div className="relative flex h-screen flex-col overflow-hidden bg-background">
         <ImpersonationBanner />
+        <BillingPaymentBanner />
         <Header />
 
         <div className="flex flex-1 overflow-hidden">
           <Sidebar isOpen={sidebarOpen} />
-          <main
-            className="flex-1 overflow-y-auto p-6"
-            style={{ backgroundColor: '#F8F9FA' }}
-          >
+          <main className="bg-page flex-1 overflow-y-auto p-6">
             <Outlet />
           </main>
         </div>

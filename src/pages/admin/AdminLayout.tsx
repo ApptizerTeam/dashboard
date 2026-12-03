@@ -16,10 +16,7 @@ export default function AdminLayout() {
 
       <div className="flex flex-1 overflow-hidden">
         <AdminSidebar isOpen={sidebarOpen} />
-        <main
-          className="flex-1 overflow-y-auto p-6"
-          style={{ backgroundColor: '#F8F9FA' }}
-        >
+        <main className="bg-page flex-1 overflow-y-auto p-6">
           <Outlet />
         </main>
       </div>
@@ -33,7 +30,7 @@ export default function AdminLayout() {
           top: HEADER_H / 2,
           transform: 'translateY(-50%)',
         }}
-        className="z-50 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-zinc-200 bg-white shadow-sm hover:bg-[#FFF6EC]"
+        className="z-50 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border border-zinc-200 bg-white shadow-sm hover:bg-indigo-50"
         aria-label={sidebarOpen ? 'Recolher menu' : 'Expandir menu'}
       >
         {sidebarOpen ? (

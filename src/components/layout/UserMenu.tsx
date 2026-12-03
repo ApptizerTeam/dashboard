@@ -75,14 +75,14 @@ export function UserMenu({
     >
       {/* Perfil */}
       <div className="border-b border-zinc-100 px-4 py-4">
-        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FFF6EC]">
-          <UserIcon size={24} className="text-[#F15924]" />
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50">
+          <UserIcon size={24} className="text-indigo-500" />
         </div>
         <p className="mt-2 text-base font-semibold text-zinc-800">{name}</p>
         <button
           type="button"
           onClick={() => go('/dashboard/perfil')}
-          className="cursor-pointer text-sm text-[#E94B3C] underline transition-colors hover:text-[#D03F32]"
+          className="cursor-pointer text-sm text-indigo-600 underline transition-colors hover:text-indigo-700"
         >
           Editar perfil
         </button>
@@ -104,9 +104,9 @@ export function UserMenu({
             type="button"
             role="menuitem"
             onClick={() => go(to)}
-            className="group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
+            className="group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-indigo-50 hover:text-indigo-600"
           >
-            <Icon size={18} className="shrink-0 text-zinc-500 group-hover:text-[#F15924]" />
+            <Icon size={18} className="shrink-0 text-zinc-500 group-hover:text-indigo-500" />
             {label}
           </button>
         ))}
@@ -117,14 +117,14 @@ export function UserMenu({
         <button
           type="button"
           role="menuitem"
-          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
+          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-indigo-50 hover:text-indigo-600"
         >
           Suporte
         </button>
         <button
           type="button"
           role="menuitem"
-          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-[#FFF6EC] hover:text-[#E94B3C]"
+          className="w-full px-4 py-2.5 text-left text-sm text-zinc-700 transition-colors hover:bg-indigo-50 hover:text-indigo-600"
         >
           Termos de uso e serviço
         </button>
@@ -132,7 +132,7 @@ export function UserMenu({
           type="button"
           role="menuitem"
           onClick={onLogout}
-          className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-[#E94B3C] transition-colors hover:bg-[#FFF6EC]"
+          className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-indigo-600 transition-colors hover:bg-indigo-50"
         >
           <LogOut size={18} className="shrink-0" />
           Sair

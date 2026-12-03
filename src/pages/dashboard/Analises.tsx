@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarDays,
   ChevronDown,
@@ -107,15 +107,13 @@ function PerformanceVendasTab() {
   }>({ key: 'total_sales', dir: 'desc' })
   const [itemPage, setItemPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [channelSort, setChannelSort] = useState<{
-    key: 'orders' | 'revenue' | 'average_ticket' | 'share_pct'
-    dir: 'asc' | 'desc'
-  }>({ key: 'revenue', dir: 'desc' })
   const [monthCursor, setMonthCursor] = useState(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1)
   )
   const [monthMetric, setMonthMetric] = useState<'revenue' | 'orders'>('revenue')
   const [filterOpen, setFilterOpen] = useState(false)
+  const [pickingCustom, setPickingCustom] = useState(false)
+  const personalizeRef = useRef<HTMLButtonElement>(null)
   const [filters, setFilters] = useState<AnalyticsFilters>(
     DEFAULT_ANALYTICS_FILTERS
   )
@@ -131,7 +129,8 @@ function PerformanceVendasTab() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
+    // Só loading cheio na 1ª carga; trocas de filtro mantêm a tela.
+    if (!data) setLoading(true)
     fetchSalesAnalytics({
       period,
       from: period === 'custom' ? customFrom : undefined,
@@ -148,7 +147,7 @@ function PerformanceVendasTab() {
         toast.error(
           getApiErrorMessage(error, 'Não foi possível carregar as análises.')
         )
-        setData(null)
+        if (!data) setData(null)
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -157,6 +156,7 @@ function PerformanceVendasTab() {
     return () => {
       active = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- data omitido de propósito (stale-while-revalidate)
   }, [period, customFrom, customTo, granularity, monthCursor, filters])
 
   function handleApplyFilters(next: AnalyticsFilters) {
@@ -189,20 +189,18 @@ function PerformanceVendasTab() {
     itemPage * pageSize
   )
 
-  const channels = useMemo(() => {
-    const list = [...(data?.channels ?? [])].filter((row) => row.orders > 0)
-    list.sort((a, b) => {
-      const av = a[channelSort.key]
-      const bv = b[channelSort.key]
-      return channelSort.dir === 'asc' ? av - bv : bv - av
-    })
-    return list
-  }, [data?.channels, channelSort])
-
-  if (loading || !data) {
+  if (loading && !data) {
     return (
       <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center text-sm text-zinc-500">
-        {loading ? 'Carregando análises...' : 'Não foi possível carregar as análises.'}
+        Carregando análises...
+      </div>
+    )
+  }
+
+  if (!data) {
+    return (
+      <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center text-sm text-zinc-500">
+        Não foi possível carregar as análises.
       </div>
     )
   }
@@ -216,48 +214,81 @@ function PerformanceVendasTab() {
     )
   }
 
-  function toggleChannelSort(key: typeof channelSort.key) {
-    setChannelSort((current) =>
-      current.key === key
-        ? { key, dir: current.dir === 'asc' ? 'desc' : 'asc' }
-        : { key, dir: 'desc' }
-    )
-  }
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {PERIODS.map((item) => {
             if (item.id === 'custom') {
-              if (period === 'custom') {
-                return (
-                  <DateRangePicker
-                    key={customPickerKey}
-                    from={customFrom}
-                    to={customTo}
-                    defaultOpen
-                    buttonClassName="h-9"
-                    onChange={(range) => {
-                      setCustomFrom(range.from)
-                      setCustomTo(range.to)
-                    }}
-                  />
-                )
-              }
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setPeriod('custom')
-                    setCustomPickerKey((value) => value + 1)
-                  }}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-violet-300 bg-white px-3 text-sm font-medium text-violet-700 hover:bg-violet-50"
+                  className="inline-flex flex-wrap items-center gap-2"
                 >
-                  <CalendarDays size={14} />
-                  {item.label}
-                </button>
+                  <button
+                    ref={personalizeRef}
+                    type="button"
+                    onClick={() => {
+                      setCustomPickerKey((value) => value + 1)
+                      setPickingCustom(true)
+                    }}
+                    className={cn(
+                      'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors',
+                      period === 'custom' || pickingCustom
+                        ? 'border-violet-600 bg-violet-600 text-white'
+                        : 'border-violet-300 bg-white text-violet-700 hover:bg-violet-50'
+                    )}
+                  >
+                    <CalendarDays size={14} />
+                    {item.label}
+                  </button>
+                  {period === 'custom' && (
+                    <>
+                      <DateRangePicker
+                        key={`edit-${customPickerKey}`}
+                        from={customFrom}
+                        to={customTo}
+                        buttonClassName="h-9"
+                        onChange={(range) => {
+                          setCustomFrom(range.from)
+                          setCustomTo(range.to)
+                          setPeriod('custom')
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const range = defaultDateRange()
+                          setCustomFrom(range.from)
+                          setCustomTo(range.to)
+                          setPickingCustom(false)
+                          setPeriod('month')
+                        }}
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-600 hover:bg-zinc-50"
+                      >
+                        Limpar
+                      </button>
+                    </>
+                  )}
+                  {pickingCustom && period !== 'custom' && (
+                    <DateRangePicker
+                      key={`new-${customPickerKey}`}
+                      from={customFrom}
+                      to={customTo}
+                      defaultOpen
+                      startEmpty
+                      hideTrigger
+                      anchorRef={personalizeRef}
+                      onClose={() => setPickingCustom(false)}
+                      onChange={(range) => {
+                        setCustomFrom(range.from)
+                        setCustomTo(range.to)
+                        setPeriod('custom')
+                        setPickingCustom(false)
+                      }}
+                    />
+                  )}
+                </div>
               )
             }
 
@@ -265,10 +296,13 @@ function PerformanceVendasTab() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setPeriod(item.id)}
+                onClick={() => {
+                  setPickingCustom(false)
+                  setPeriod(item.id)
+                }}
                 className={cn(
                   'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors',
-                  period === item.id
+                  period === item.id && !pickingCustom
                     ? 'border-violet-600 bg-violet-600 text-white'
                     : 'border-violet-300 bg-white text-violet-700 hover:bg-violet-50'
                 )}
@@ -539,71 +573,6 @@ function PerformanceVendasTab() {
             setItemPage(1)
           }}
         />
-      </section>
-
-      <section className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-        <h2 className="mb-4 text-base font-semibold text-zinc-800">
-          Canais de venda
-        </h2>
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b border-zinc-200 text-zinc-600">
-                <th className="px-3 py-3 text-left font-medium">Canal</th>
-                <SortableTh
-                  label="Qtd. de pedidos"
-                  align="right"
-                  onClick={() => toggleChannelSort('orders')}
-                />
-                <SortableTh
-                  label="Venda total"
-                  align="right"
-                  onClick={() => toggleChannelSort('revenue')}
-                />
-                <SortableTh
-                  label="Ticket médio"
-                  align="right"
-                  onClick={() => toggleChannelSort('average_ticket')}
-                />
-                <SortableTh
-                  label="Participação %"
-                  align="right"
-                  onClick={() => toggleChannelSort('share_pct')}
-                />
-              </tr>
-            </thead>
-            <tbody>
-              {channels.map((channel) => (
-                <tr key={channel.id} className="border-b border-zinc-100">
-                  <td className="px-3 py-3 text-zinc-800">
-                    <span className="inline-flex items-center gap-1.5">
-                      {channel.name}
-                      {channel.info && (
-                        <Tip content={channel.info}>
-                          <CircleHelp size={13} className="text-zinc-400" />
-                        </Tip>
-                      )}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <span className="inline-flex min-w-10 items-center justify-center rounded-md bg-zinc-100 px-2 py-1 text-zinc-700">
-                      {channel.orders}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-right text-zinc-800">
-                    {formatBrl(channel.revenue)}
-                  </td>
-                  <td className="px-3 py-3 text-right text-zinc-700">
-                    {formatBrl(channel.average_ticket)}
-                  </td>
-                  <td className="px-3 py-3 text-right text-zinc-700">
-                    {formatPct(channel.share_pct)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </section>
 
       <HeatmapSection

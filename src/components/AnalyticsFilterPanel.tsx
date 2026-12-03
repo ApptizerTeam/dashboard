@@ -200,14 +200,26 @@ export function AnalyticsFilterPanel({
             <X size={18} />
           </button>
           <h2 className="text-base font-semibold text-zinc-800">Filtro</h2>
-          <button
-            type="button"
-            disabled={!canApply}
-            onClick={() => onApply(draft)}
-            className="h-9 cursor-pointer rounded-md bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            Aplicar
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(DEFAULT_ANALYTICS_FILTERS)
+                onApply(DEFAULT_ANALYTICS_FILTERS)
+              }}
+              className="h-9 cursor-pointer rounded-md px-3 text-sm font-medium text-zinc-600 hover:bg-zinc-100"
+            >
+              Limpar
+            </button>
+            <button
+              type="button"
+              disabled={!canApply}
+              onClick={() => onApply(draft)}
+              className="h-9 cursor-pointer rounded-md bg-violet-600 px-4 text-sm font-medium text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Aplicar
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
