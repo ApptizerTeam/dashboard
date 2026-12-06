@@ -166,6 +166,14 @@ const SETTING_DEFS: SettingDef[] = [
     keywords: ['google', 'avaliação', 'review'],
   },
   {
+    key: 'proactive_survey_enabled',
+    title: 'Avaliação pró-ativa no tablet',
+    description:
+      'Após o cliente pedir a conta, sugerir responder a pesquisa de satisfação.',
+    category: 'marketing',
+    keywords: ['pesquisa', 'satisfação', 'avaliar', 'pró-ativa'],
+  },
+  {
     key: 'my_account_page_enabled',
     title: 'Página "Minha Conta"',
     description: 'Exibir página de visualização de conta.',

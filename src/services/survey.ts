@@ -42,6 +42,25 @@ export interface SurveyAnalytics {
     promoters: { pct: number; count: number }
     trend: Array<{ date: string; value: number }>
   } | null
+  metrics: {
+    question_id: string
+    title: string
+    average: number | null
+    responses: number
+    distribution: Array<{ value: number; count: number; pct: number }>
+  } | null
+  choices: Array<{
+    question_id: string
+    title: string
+    responses: number
+    options: Array<{ label: string; count: number; pct: number }>
+  }>
+  recent_feedback: Array<{
+    response_id: string
+    text: string
+    customer_name: string | null
+    created_at: string
+  }>
 }
 
 export type SurveyQuestionInput = {

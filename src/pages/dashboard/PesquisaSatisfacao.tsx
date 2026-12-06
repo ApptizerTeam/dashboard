@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   CalendarDays,
@@ -119,9 +120,11 @@ type EditorState =
   | { open: true; mode: 'create' | 'edit'; draft: Survey }
 
 export default function PesquisaSatisfacao() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const surveyFromUrl = searchParams.get('survey')?.trim() || ''
   const [tab, setTab] = useState<TabId>('analises')
   const [surveys, setSurveys] = useState<Survey[]>([])
-  const [selectedSurveyId, setSelectedSurveyId] = useState('')
+  const [selectedSurveyId, setSelectedSurveyId] = useState(surveyFromUrl)
   const [period, setPeriod] = useState<SurveyPeriod>('month')
   const [editor, setEditor] = useState<EditorState>({ open: false })
   const [loading, setLoading] = useState(true)
@@ -130,13 +133,15 @@ export default function PesquisaSatisfacao() {
   const reload = useCallback(async () => {
     const data = await listSurveys()
     setSurveys(data)
-    setSelectedSurveyId((current) =>
-      current && data.some((survey) => survey.id === current)
-        ? current
-        : (data[0]?.id ?? '')
-    )
+    setSelectedSurveyId((current) => {
+      if (current && data.some((survey) => survey.id === current)) return current
+      if (surveyFromUrl && data.some((survey) => survey.id === surveyFromUrl)) {
+        return surveyFromUrl
+      }
+      return data[0]?.id ?? ''
+    })
     return data
-  }, [])
+  }, [surveyFromUrl])
 
   useEffect(() => {
     let active = true
@@ -153,6 +158,14 @@ export default function PesquisaSatisfacao() {
       active = false
     }
   }, [reload])
+
+  useEffect(() => {
+    if (!selectedSurveyId) return
+    if (searchParams.get('survey') === selectedSurveyId) return
+    const next = new URLSearchParams(searchParams)
+    next.set('survey', selectedSurveyId)
+    setSearchParams(next, { replace: true })
+  }, [selectedSurveyId, searchParams, setSearchParams])
 
   function openCreate() {
     setEditor({ open: true, mode: 'create', draft: createEmptySurveyDraft() })
@@ -1111,83 +1124,170 @@ function AnalisesTab({
         <div className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center text-sm text-zinc-500">
           Carregando análises...
         </div>
-      ) : !nps ? (
+      ) : !analytics ||
+        (!nps &&
+          !analytics.metrics &&
+          analytics.choices.length === 0 &&
+          analytics.recent_feedback.length === 0) ? (
         <EmptyTab
-          title="Sem NPS nesta pesquisa"
-          description="Adicione uma pergunta do tipo NPS para calcular o score automaticamente."
+          title="Sem dados para analisar"
+          description="Adicione perguntas NPS, métricas, múltipla escolha ou abertas e aguarde respostas."
         />
       ) : (
-        <section className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-base font-semibold text-zinc-800">
-              NPS (Net Promoter Score)
-            </h2>
-            <p className="text-xs text-zinc-400">Escala de −100 a 100</p>
-          </div>
-
-          {nps.responses === 0 ? (
-            <p className="mt-8 text-center text-sm text-zinc-500">
-              Ainda não há respostas NPS neste período.
-            </p>
-          ) : (
-            <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-stretch">
-              <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-                <div className="flex shrink-0 flex-col items-center gap-1.5 sm:items-start">
-                  <div
-                    className={cn(
-                      'flex h-24 w-24 flex-col items-center justify-center rounded-xl text-white shadow-sm',
-                      (nps.score ?? 0) < 0
-                        ? 'bg-[#A83228]'
-                        : (nps.score ?? 0) < 50
-                          ? 'bg-[#FF8A3C]'
-                          : 'bg-[#F15924]'
-                    )}
-                  >
-                    <Smile size={20} className="mb-1 opacity-90" />
-                    <span className="text-4xl font-bold leading-none">
-                      {nps.score ?? '—'}
-                    </span>
-                  </div>
-                  <p className="text-sm text-zinc-500">{nps.responses} respostas</p>
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-3.5">
-                  <NpsBar
-                    label="Detratores"
-                    detail={`${nps.detractors.pct}% · ${nps.detractors.count}`}
-                    pct={nps.detractors.pct}
-                    color="bg-[#A83228]"
-                  />
-                  <NpsBar
-                    label="Neutros"
-                    detail={`${nps.neutrals.pct}% · ${nps.neutrals.count}`}
-                    pct={nps.neutrals.pct}
-                    color="bg-[#FF8A3C]"
-                  />
-                  <NpsBar
-                    label="Promotores"
-                    detail={`${nps.promoters.pct}% · ${nps.promoters.count}`}
-                    pct={nps.promoters.pct}
-                    color="bg-[#F15924]"
-                  />
-                </div>
+        <div className="space-y-4">
+          {nps ? (
+            <section className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-base font-semibold text-zinc-800">
+                  NPS (Net Promoter Score)
+                </h2>
+                <p className="text-xs text-zinc-400">Escala de −100 a 100</p>
               </div>
 
-              <div className="flex min-h-0 flex-col rounded-lg border border-zinc-100 bg-zinc-50/80 p-3">
-                <p className="mb-2 text-xs font-medium tracking-wide text-zinc-500 uppercase">
-                  Evolução no período
+              {nps.responses === 0 ? (
+                <p className="mt-8 text-center text-sm text-zinc-500">
+                  Ainda não há respostas NPS neste período.
                 </p>
-                {nps.trend.length === 0 ? (
-                  <p className="flex flex-1 items-center justify-center text-sm text-zinc-400">
-                    Sem pontos no período
-                  </p>
-                ) : (
-                  <NpsTrend points={nps.trend} />
-                )}
+              ) : (
+                <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-stretch">
+                  <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+                    <div className="flex shrink-0 flex-col items-center gap-1.5 sm:items-start">
+                      <div
+                        className={cn(
+                          'flex h-24 w-24 flex-col items-center justify-center rounded-xl text-white shadow-sm',
+                          (nps.score ?? 0) < 0
+                            ? 'bg-[#A83228]'
+                            : (nps.score ?? 0) < 50
+                              ? 'bg-[#FF8A3C]'
+                              : 'bg-[#F15924]'
+                        )}
+                      >
+                        <Smile size={20} className="mb-1 opacity-90" />
+                        <span className="text-4xl font-bold leading-none">
+                          {nps.score ?? '—'}
+                        </span>
+                      </div>
+                      <p className="text-sm text-zinc-500">
+                        {nps.responses} respostas
+                      </p>
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-3.5">
+                      <NpsBar
+                        label="Detratores"
+                        detail={`${nps.detractors.pct}% · ${nps.detractors.count}`}
+                        pct={nps.detractors.pct}
+                        color="bg-[#A83228]"
+                      />
+                      <NpsBar
+                        label="Neutros"
+                        detail={`${nps.neutrals.pct}% · ${nps.neutrals.count}`}
+                        pct={nps.neutrals.pct}
+                        color="bg-[#FF8A3C]"
+                      />
+                      <NpsBar
+                        label="Promotores"
+                        detail={`${nps.promoters.pct}% · ${nps.promoters.count}`}
+                        pct={nps.promoters.pct}
+                        color="bg-[#F15924]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex min-h-0 flex-col rounded-lg border border-zinc-100 bg-zinc-50/80 p-3">
+                    <p className="mb-2 text-xs font-medium tracking-wide text-zinc-500 uppercase">
+                      Evolução no período
+                    </p>
+                    {nps.trend.length === 0 ? (
+                      <p className="flex flex-1 items-center justify-center text-sm text-zinc-400">
+                        Sem pontos no período
+                      </p>
+                    ) : (
+                      <NpsTrend points={nps.trend} />
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {analytics.metrics ? (
+            <section className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-base font-semibold text-zinc-800">
+                  Métricas · {analytics.metrics.title}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Média {analytics.metrics.average ?? '—'} ·{' '}
+                  {analytics.metrics.responses} respostas
+                </p>
               </div>
-            </div>
-          )}
-        </section>
+              <div className="mt-4 space-y-3">
+                {analytics.metrics.distribution.map((item) => (
+                  <NpsBar
+                    key={item.value}
+                    label={`${item.value} estrela${item.value === 1 ? '' : 's'}`}
+                    detail={`${item.pct}% · ${item.count}`}
+                    pct={item.pct}
+                    color="bg-violet-500"
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {analytics.choices.map((choice) => (
+            <section
+              key={choice.question_id}
+              className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-base font-semibold text-zinc-800">
+                  {choice.title}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {choice.responses} respostas
+                </p>
+              </div>
+              <div className="mt-4 space-y-3">
+                {choice.options.map((option) => (
+                  <NpsBar
+                    key={option.label}
+                    label={option.label}
+                    detail={`${option.pct}% · ${option.count}`}
+                    pct={option.pct}
+                    color="bg-indigo-500"
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+
+          {analytics.recent_feedback.length > 0 ? (
+            <section className="rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
+              <h2 className="text-base font-semibold text-zinc-800">
+                Feedbacks recentes
+              </h2>
+              <ul className="mt-4 divide-y divide-zinc-100">
+                {analytics.recent_feedback.map((item) => (
+                  <li key={`${item.response_id}-${item.created_at}`} className="py-3">
+                    <p className="text-sm text-zinc-800">{item.text}</p>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      {item.customer_name || 'Anônimo'} ·{' '}
+                      {new Date(item.created_at).toLocaleString('pt-BR', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      })}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
       )}
     </div>
   )

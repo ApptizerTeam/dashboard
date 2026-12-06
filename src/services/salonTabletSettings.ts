@@ -41,6 +41,7 @@ export interface SalonTabletSettings {
   welcome_message: string | null
   auto_return_seconds: number
   idle_lock_seconds: number
+  proactive_survey_enabled: boolean
 }
 
 export type SalonTabletSettingsPatch = Partial<SalonTabletSettings>
