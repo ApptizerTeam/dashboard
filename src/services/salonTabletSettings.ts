@@ -33,6 +33,10 @@ export interface SalonTabletSettings {
 
   screen_brightness: number
   power_saving_enabled: boolean
+
+  waiter_call_locations: string[]
+  waiter_call_reasons: Array<{ id: string; label: string }>
+  waiter_call_extra_items: Array<{ id: string; label: string }>
 }
 
 export type SalonTabletSettingsPatch = Partial<SalonTabletSettings>

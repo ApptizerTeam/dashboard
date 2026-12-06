@@ -1,51 +1,597 @@
-import { useState } from 'react'
-import { ChevronDown, MessagesSquare, Printer, Settings2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  Check,
+  CheckCheck,
+  MessagesSquare,
+  Plus,
+  Settings2,
+  Trash2,
+  X,
+} from 'lucide-react'
+import {
+  DateRangePicker,
+  defaultDateRange,
+} from '@/components/DateRangePicker'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { getApiErrorMessage } from '@/lib/api-error'
+import { toast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
+import {
+  listSalonServiceRequests,
+  updateSalonServiceRequestStatus,
+  type SalonServiceRequest,
+  type SalonServiceRequestStatus,
+} from '@/services/salonServiceRequests'
+import {
+  getSalonTabletSettings,
+  updateSalonTabletSettings,
+  type SalonTabletSettings,
+} from '@/services/salonTabletSettings'
+
+type TabId = 'call_waiter' | 'close_account'
+
+const STATUS_LABEL: Record<SalonServiceRequestStatus, string> = {
+  pending: 'Pendente',
+  acknowledged: 'Em atendimento',
+  completed: 'Concluído',
+  cancelled: 'Cancelado',
+}
+
+function formatWhen(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+function slugify(label: string): string {
+  return label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60)
+}
+
+function paymentLabel(method: string | null): string | null {
+  if (!method) return null
+  const map: Record<string, string> = {
+    cash: 'Dinheiro',
+    credit: 'Crédito',
+    debit: 'Débito',
+    pix: 'PIX',
+  }
+  return map[method] ?? method
+}
 
 export default function ChamarGarcom() {
-  const [dateRange, setDateRange] = useState('01/06/2026 - 01/06/2026')
+  const initialRange = useMemo(() => defaultDateRange(0), [])
+  const [tab, setTab] = useState<TabId>('call_waiter')
+  const [from, setFrom] = useState(initialRange.from)
+  const [to, setTo] = useState(initialRange.to)
+  const [requests, setRequests] = useState<SalonServiceRequest[]>([])
+  const [loading, setLoading] = useState(true)
+  const [actingId, setActingId] = useState<string | null>(null)
+  const [criteriaOpen, setCriteriaOpen] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const rows = await listSalonServiceRequests({
+        request_type: tab,
+        from: from.toISOString(),
+        to: to.toISOString(),
+        limit: 100,
+      })
+      setRequests(rows)
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, 'Não foi possível carregar os chamados.')
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [tab, from, to])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void load()
+    }, 15000)
+    return () => window.clearInterval(timer)
+  }, [load])
+
+  async function handleStatus(
+    id: string,
+    status: Extract<
+      SalonServiceRequestStatus,
+      'acknowledged' | 'completed' | 'cancelled'
+    >
+  ) {
+    setActingId(id)
+    try {
+      const updated = await updateSalonServiceRequestStatus(id, status)
+      setRequests((prev) =>
+        prev.map((row) => (row.id === id ? updated : row))
+      )
+      toast.success(
+        status === 'acknowledged'
+          ? 'Chamado atendido.'
+          : status === 'completed'
+            ? 'Chamado concluído.'
+            : 'Chamado cancelado.'
+      )
+      window.dispatchEvent(new Event('salon-notifications-refresh'))
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, 'Não foi possível atualizar o chamado.')
+      )
+    } finally {
+      setActingId(null)
+    }
+  }
+
+  const emptyLabel =
+    tab === 'call_waiter'
+      ? 'Sem chamados de garçom para o filtro'
+      : 'Sem pedidos de fechamento de conta para o filtro'
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Chamar Garçom</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+          Chamar Garçom
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 shadow-sm transition-colors hover:bg-zinc-50"
-          >
-            <Printer size={14} className="text-zinc-500" />
-            Locais de Impressão
-          </button>
-
-          <button
-            type="button"
+            onClick={() => setCriteriaOpen(true)}
             className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-700 shadow-sm transition-colors hover:bg-zinc-50"
           >
             <Settings2 size={14} className="text-zinc-500" />
             Critérios do Chamar Garçom
           </button>
 
-          <div className="relative">
-            <input
-              type="text"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="h-9 w-[210px] cursor-pointer rounded-md border border-zinc-200 bg-white px-3 pr-8 text-sm text-zinc-700 shadow-sm outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              aria-label="Período"
-            />
-            <ChevronDown
-              size={14}
-              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
-            />
-          </div>
+          <DateRangePicker
+            from={from}
+            to={to}
+            onChange={({ from: nextFrom, to: nextTo }) => {
+              setFrom(nextFrom)
+              setTo(nextTo)
+            }}
+            buttonClassName="h-9"
+          />
         </div>
       </div>
 
-      <div className="flex min-h-[360px] flex-col items-center justify-center rounded-lg border border-zinc-200 bg-white px-6 py-16">
-        <MessagesSquare size={56} strokeWidth={1.25} className="text-zinc-300" />
-        <p className="mt-4 text-sm text-zinc-400">Sem chamados de garçom para o filtro</p>
+      <div className="flex gap-1 rounded-lg border border-zinc-200 bg-white p-1 w-fit">
+        {(
+          [
+            { id: 'call_waiter' as const, label: 'Chamados' },
+            { id: 'close_account' as const, label: 'Pedir a conta' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setTab(item.id)}
+            className={cn(
+              'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+              tab === item.id
+                ? 'bg-zinc-900 text-white'
+                : 'text-zinc-600 hover:bg-zinc-50'
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
+
+      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
+        {loading ? (
+          <div className="flex min-h-[360px] items-center justify-center text-sm text-zinc-400">
+            Carregando…
+          </div>
+        ) : requests.length === 0 ? (
+          <div className="flex min-h-[360px] flex-col items-center justify-center px-6 py-16">
+            <MessagesSquare
+              size={56}
+              strokeWidth={1.25}
+              className="text-zinc-300"
+            />
+            <p className="mt-4 text-sm text-zinc-400">{emptyLabel}</p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-zinc-100">
+            {requests.map((row) => (
+              <RequestRow
+                key={row.id}
+                row={row}
+                busy={actingId === row.id}
+                onAcknowledge={() => void handleStatus(row.id, 'acknowledged')}
+                onComplete={() => void handleStatus(row.id, 'completed')}
+                onCancel={() => void handleStatus(row.id, 'cancelled')}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {criteriaOpen ? (
+        <CriteriaModal
+          onClose={() => setCriteriaOpen(false)}
+          onSaved={() => {
+            setCriteriaOpen(false)
+            toast.success('Critérios salvos. O tablet atualiza no próximo sync.')
+          }}
+        />
+      ) : null}
     </div>
+  )
+}
+
+function RequestRow({
+  row,
+  busy,
+  onAcknowledge,
+  onComplete,
+  onCancel,
+}: {
+  row: SalonServiceRequest
+  busy: boolean
+  onAcknowledge: () => void
+  onComplete: () => void
+  onCancel: () => void
+}) {
+  const isClose = row.request_type === 'close_account'
+  const title = isClose
+    ? `Fechar conta — Mesa ${row.table_number}`
+    : `Chamar garçom — Mesa ${row.table_number}`
+
+  const details: string[] = []
+  if (row.order_type) details.push(row.order_type === 'comanda' ? 'Comanda' : 'Mesa')
+  const pay = paymentLabel(row.payment_method)
+  if (pay) details.push(pay)
+  if (row.split_count && row.split_count > 1) {
+    details.push(`Dividir em ${row.split_count}`)
+  }
+  if (row.notes) details.push(row.notes)
+
+  return (
+    <li className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm font-semibold text-zinc-900">{title}</p>
+          <StatusBadge status={row.status} />
+          <span className="text-xs text-zinc-400">{formatWhen(row.created_at)}</span>
+        </div>
+        {details.length > 0 ? (
+          <p className="text-sm leading-snug text-zinc-500">{details.join(' · ')}</p>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {row.status === 'pending' ? (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={onAcknowledge}
+              className="gap-1.5"
+            >
+              <Check size={14} />
+              Atender
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={onCancel}
+            >
+              Cancelar
+            </Button>
+          </>
+        ) : null}
+        {row.status === 'acknowledged' ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            onClick={onComplete}
+            className="gap-1.5"
+          >
+            <CheckCheck size={14} />
+            Concluir
+          </Button>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
+function StatusBadge({ status }: { status: SalonServiceRequestStatus }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium',
+        status === 'pending' && 'bg-amber-50 text-amber-700',
+        status === 'acknowledged' && 'bg-sky-50 text-sky-700',
+        status === 'completed' && 'bg-emerald-50 text-emerald-700',
+        status === 'cancelled' && 'bg-zinc-100 text-zinc-500'
+      )}
+    >
+      {STATUS_LABEL[status]}
+    </span>
+  )
+}
+
+function CriteriaModal({
+  onClose,
+  onSaved,
+}: {
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [locations, setLocations] = useState<string[]>([])
+  const [reasons, setReasons] = useState<Array<{ id: string; label: string }>>(
+    []
+  )
+  const [extraItems, setExtraItems] = useState<
+    Array<{ id: string; label: string }>
+  >([])
+  const [newLocation, setNewLocation] = useState('')
+  const [newReason, setNewReason] = useState('')
+  const [newItem, setNewItem] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const settings = await getSalonTabletSettings()
+        if (cancelled) return
+        setLocations(settings.waiter_call_locations ?? [])
+        setReasons(settings.waiter_call_reasons ?? [])
+        setExtraItems(settings.waiter_call_extra_items ?? [])
+      } catch (error) {
+        toast.error(
+          getApiErrorMessage(error, 'Não foi possível carregar os critérios.')
+        )
+        onClose()
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [onClose])
+
+  async function handleSave() {
+    setSaving(true)
+    try {
+      const patch: Partial<SalonTabletSettings> = {
+        waiter_call_locations: locations,
+        waiter_call_reasons: reasons,
+        waiter_call_extra_items: extraItems,
+      }
+      await updateSalonTabletSettings(patch)
+      onSaved()
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, 'Não foi possível salvar os critérios.')
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function addLocation() {
+    const label = newLocation.trim()
+    if (!label) return
+    if (locations.some((l) => l.toLowerCase() === label.toLowerCase())) {
+      toast.error('Esse local já existe.')
+      return
+    }
+    setLocations((prev) => [...prev, label])
+    setNewLocation('')
+  }
+
+  function addReason() {
+    const label = newReason.trim()
+    if (!label) return
+    const id = slugify(label) || `motivo-${Date.now()}`
+    if (reasons.some((r) => r.label.toLowerCase() === label.toLowerCase())) {
+      toast.error('Esse motivo já existe.')
+      return
+    }
+    setReasons((prev) => [...prev, { id, label }])
+    setNewReason('')
+  }
+
+  function addItem() {
+    const label = newItem.trim()
+    if (!label) return
+    const id = slugify(label) || `item-${Date.now()}`
+    if (extraItems.some((i) => i.label.toLowerCase() === label.toLowerCase())) {
+      toast.error('Esse item já existe.')
+      return
+    }
+    setExtraItems((prev) => [...prev, { id, label: label.toUpperCase() }])
+    setNewItem('')
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+      <button
+        type="button"
+        className="absolute inset-0 bg-black/40"
+        aria-label="Fechar"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Critérios do Chamar Garçom"
+        className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+      >
+        <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3">
+          <h2 className="text-base font-semibold text-zinc-900">
+            Critérios do Chamar Garçom
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+            aria-label="Fechar"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+          {loading ? (
+            <p className="py-8 text-center text-sm text-zinc-400">Carregando…</p>
+          ) : (
+            <>
+              <EditableList
+                title="Locais"
+                hint="Aparecem no seletor do tablet."
+                items={locations.map((label) => ({ id: label, label }))}
+                onRemove={(id) =>
+                  setLocations((prev) => prev.filter((l) => l !== id))
+                }
+                value={newLocation}
+                onChangeValue={setNewLocation}
+                onAdd={addLocation}
+                placeholder="Novo local"
+              />
+              <EditableList
+                title="Motivos"
+                hint="Opções com checkbox no tablet."
+                items={reasons}
+                onRemove={(id) =>
+                  setReasons((prev) => prev.filter((r) => r.id !== id))
+                }
+                value={newReason}
+                onChangeValue={setNewReason}
+                onAdd={addReason}
+                placeholder="Novo motivo"
+              />
+              <EditableList
+                title="Itens extras"
+                hint="Itens com quantidade (ex.: copo extra)."
+                items={extraItems}
+                onRemove={(id) =>
+                  setExtraItems((prev) => prev.filter((i) => i.id !== id))
+                }
+                value={newItem}
+                onChangeValue={setNewItem}
+                onAdd={addItem}
+                placeholder="Novo item"
+              />
+            </>
+          )}
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-zinc-100 px-4 py-3">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            disabled={loading || saving}
+            onClick={() => void handleSave()}
+          >
+            {saving ? 'Salvando…' : 'Salvar'}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+function EditableList({
+  title,
+  hint,
+  items,
+  onRemove,
+  value,
+  onChangeValue,
+  onAdd,
+  placeholder,
+}: {
+  title: string
+  hint: string
+  items: Array<{ id: string; label: string }>
+  onRemove: (id: string) => void
+  value: string
+  onChangeValue: (value: string) => void
+  onAdd: () => void
+  placeholder: string
+}) {
+  return (
+    <section className="space-y-2">
+      <div>
+        <h3 className="text-sm font-semibold text-zinc-900">{title}</h3>
+        <p className="text-xs text-zinc-500">{hint}</p>
+      </div>
+      <ul className="space-y-1.5">
+        {items.map((item) => (
+          <li
+            key={item.id}
+            className="flex items-center justify-between gap-2 rounded-md border border-zinc-200 px-3 py-2 text-sm"
+          >
+            <span className="truncate text-zinc-700">{item.label}</span>
+            <button
+              type="button"
+              onClick={() => onRemove(item.id)}
+              className="rounded p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+              aria-label={`Remover ${item.label}`}
+            >
+              <Trash2 size={14} />
+            </button>
+          </li>
+        ))}
+        {items.length === 0 ? (
+          <li className="rounded-md border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-400">
+            Nenhum item
+          </li>
+        ) : null}
+      </ul>
+      <div className="flex gap-2">
+        <Input
+          value={value}
+          onChange={(e) => onChangeValue(e.target.value)}
+          placeholder={placeholder}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              onAdd()
+            }
+          }}
+        />
+        <Button type="button" variant="outline" onClick={onAdd} className="gap-1">
+          <Plus size={14} />
+          Add
+        </Button>
+      </div>
+    </section>
   )
 }

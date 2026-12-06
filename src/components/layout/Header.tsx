@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bell, Landmark, User, ChevronDown, Moon, Sun } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
@@ -14,44 +14,36 @@ import { getMyRestaurant, getMyRestaurantHours } from '@/services/restaurant'
 import { useStoreEntitlements } from '@/hooks/useStoreEntitlements'
 import { useSalonEditOptional } from '@/contexts/SalonEditContext'
 import { cn } from '@/lib/utils'
+import {
+  listSalonNotifications,
+  updateSalonServiceRequestStatus,
+  type SalonServiceRequest,
+} from '@/services/salonServiceRequests'
 
-const MOCK_NOTIFICATIONS: Notification[] = [
-  {
-    id: '1',
-    title: 'O garçom foi chamado',
-    body: 'O garçom Crunchy American Diner foi chamado na mesa 12',
-    createdAt: '27/07 22:26',
+function formatNotificationWhen(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+function toNotification(row: SalonServiceRequest): Notification {
+  const isClose = row.request_type === 'close_account'
+  return {
+    id: row.id,
+    title: isClose ? 'Pedido de fechamento de conta' : 'O garçom foi chamado',
+    body: isClose
+      ? `Mesa ${row.table_number}${row.payment_method ? ` · ${row.payment_method}` : ''}`
+      : `Garçom chamado na mesa ${row.table_number}${row.notes ? ` — ${row.notes}` : ''}`,
+    createdAt: formatNotificationWhen(row.created_at),
     read: false,
-  },
-  {
-    id: '2',
-    title: 'O garçom foi chamado',
-    body: 'O garçom Crunchy American Diner foi chamado na mesa 7',
-    createdAt: '27/07 22:20',
-    read: false,
-  },
-  {
-    id: '3',
-    title: 'O garçom foi chamado',
-    body: 'O garçom Crunchy American Diner foi chamado na mesa 3',
-    createdAt: '27/07 21:58',
-    read: false,
-  },
-  {
-    id: '4',
-    title: 'O garçom foi chamado',
-    body: 'O garçom Crunchy American Diner foi chamado na mesa 15',
-    createdAt: '27/07 21:41',
-    read: true,
-  },
-  {
-    id: '5',
-    title: 'O garçom foi chamado',
-    body: 'O garçom Crunchy American Diner foi chamado na mesa 9',
-    createdAt: '27/07 21:12',
-    read: true,
-  },
-]
+  }
+}
 
 export function Header() {
   const { user, logout } = useAuth()
@@ -76,10 +68,38 @@ export function Header() {
 
   const [panelOpen, setPanelOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [notifications, setNotifications] = useState(MOCK_NOTIFICATIONS)
+  const [notifications, setNotifications] = useState<Notification[]>([])
   const [storeOpen, setStoreOpen] = useState(false)
 
   const hasUnread = notifications.some((n) => !n.read)
+
+  const loadNotifications = useCallback(async () => {
+    if (!user?.restaurant_id) {
+      setNotifications([])
+      return
+    }
+    try {
+      const rows = await listSalonNotifications()
+      setNotifications(rows.map(toNotification))
+    } catch {
+      // Mantém lista anterior se o poll falhar.
+    }
+  }, [user?.restaurant_id])
+
+  useEffect(() => {
+    void loadNotifications()
+    const interval = window.setInterval(() => {
+      void loadNotifications()
+    }, 12_000)
+    function onRefresh() {
+      void loadNotifications()
+    }
+    window.addEventListener('salon-notifications-refresh', onRefresh)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener('salon-notifications-refresh', onRefresh)
+    }
+  }, [loadNotifications])
 
   useEffect(() => {
     if (!user?.restaurant_id) {
@@ -129,14 +149,27 @@ export function Header() {
     }
   }, [user?.restaurant_id])
 
-  function markAllRead() {
+  async function markAllRead() {
+    const pending = notifications.filter((n) => !n.read)
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    await Promise.allSettled(
+      pending.map((n) => updateSalonServiceRequestStatus(n.id, 'acknowledged'))
+    )
+    void loadNotifications()
+    window.dispatchEvent(new Event('salon-notifications-refresh'))
   }
 
-  function markRead(id: string) {
+  async function markRead(id: string) {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     )
+    try {
+      await updateSalonServiceRequestStatus(id, 'acknowledged')
+      void loadNotifications()
+      window.dispatchEvent(new Event('salon-notifications-refresh'))
+    } catch {
+      // Keep optimistic read state; next poll reconciles.
+    }
   }
 
   return (
@@ -248,8 +281,8 @@ export function Header() {
         open={panelOpen}
         notifications={notifications}
         onClose={() => setPanelOpen(false)}
-        onMarkAllRead={markAllRead}
-        onMarkRead={markRead}
+        onMarkAllRead={() => void markAllRead()}
+        onMarkRead={(id) => void markRead(id)}
       />
     </>
   )
