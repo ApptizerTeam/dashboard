@@ -37,10 +37,6 @@ function qrImageUrl(payload: string): string {
   return `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=10&data=${encodeURIComponent(payload)}`
 }
 
-function isMockDeviceId(id: string): boolean {
-  return id.startsWith('mock-')
-}
-
 function buildDevicesResponse(devices: SalonDevice[]): SalonDevicesResponse {
   return {
     devices,
@@ -49,136 +45,6 @@ function buildDevicesResponse(devices: SalonDevice[]): SalonDevicesResponse {
     latest_app_version: '2.10.6',
   }
 }
-
-/** Dados visuais enquanto não há tablets reais vinculados. */
-const MOCK_DEVICES: SalonDevice[] = [
-  {
-    id: 'mock-01',
-    local_label: '01',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.28',
-    network_name: 'Crunchy 5g ADM',
-    battery_pct: 73,
-    wifi_status: 'offline',
-    wifi_signal_pct: 80,
-    tablet_time: '2026-09-12T22:36:00',
-    last_seen_at: '2026-09-12T22:36:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-03',
-    local_label: '03',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.24',
-    network_name: 'Crunchy 5g ADM',
-    battery_pct: 64,
-    wifi_status: 'offline',
-    wifi_signal_pct: 65,
-    tablet_time: '2026-09-12T22:57:00',
-    last_seen_at: '2026-09-12T22:57:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-12',
-    local_label: '12',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.25',
-    network_name: 'Crunchy 5g ADM',
-    battery_pct: 53,
-    wifi_status: 'offline',
-    wifi_signal_pct: 60,
-    tablet_time: '2026-09-12T21:49:00',
-    last_seen_at: '2026-09-12T21:49:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-02',
-    local_label: '02',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.38',
-    network_name: 'Crunchy 5g ADM',
-    battery_pct: 77,
-    wifi_status: 'offline',
-    wifi_signal_pct: 75,
-    tablet_time: '2026-09-12T23:00:00',
-    last_seen_at: '2026-09-12T23:00:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-05',
-    local_label: '05',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.23',
-    network_name: 'Crunchy 2.4g ADM',
-    battery_pct: 28,
-    wifi_status: 'offline',
-    wifi_signal_pct: 85,
-    tablet_time: '2026-09-12T22:42:00',
-    last_seen_at: '2026-09-12T22:42:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-09',
-    local_label: '09',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.31',
-    network_name: 'Crunchy 5g ADM',
-    battery_pct: 81,
-    wifi_status: 'offline',
-    wifi_signal_pct: 70,
-    tablet_time: '2026-09-12T22:51:00',
-    last_seen_at: '2026-09-12T22:51:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-04',
-    local_label: '04',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.19',
-    network_name: 'Crunchy 5g ADM',
-    battery_pct: 45,
-    wifi_status: 'offline',
-    wifi_signal_pct: 58,
-    tablet_time: '2026-09-12T22:18:00',
-    last_seen_at: '2026-09-12T22:18:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-08',
-    local_label: '08',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.42',
-    network_name: 'Crunchy 2.4g ADM',
-    battery_pct: 92,
-    wifi_status: 'offline',
-    wifi_signal_pct: 90,
-    tablet_time: '2026-09-12T23:05:00',
-    last_seen_at: '2026-09-12T23:05:00',
-    outdated: false,
-  },
-  {
-    id: 'mock-07',
-    local_label: '07',
-    device_name: 'Samsung SM-X133',
-    app_version: '2.10.6',
-    ip_address: '192.168.1.27',
-    network_name: 'Crunchy 5g ADM',
-    battery_pct: 36,
-    wifi_status: 'offline',
-    wifi_signal_pct: 62,
-    tablet_time: '2026-09-12T21:55:00',
-    last_seen_at: '2026-09-12T21:55:00',
-    outdated: false,
-  },
-]
 
 export default function GestaoDispositivos() {
   const [loading, setLoading] = useState(true)
@@ -199,16 +65,15 @@ export default function GestaoDispositivos() {
           getSalonDeviceAccess(),
         ])
         if (!cancelled) {
-          setDevicesData(
-            devices.devices.length > 0
-              ? devices
-              : buildDevicesResponse(MOCK_DEVICES)
-          )
+          setDevicesData(devices)
           setAccess(deviceAccess)
         }
-      } catch {
+      } catch (error) {
         if (!cancelled) {
-          setDevicesData(buildDevicesResponse(MOCK_DEVICES))
+          setDevicesData(buildDevicesResponse([]))
+          toast.error(
+            getApiErrorMessage(error, 'Não foi possível carregar os dispositivos.')
+          )
         }
       } finally {
         if (!cancelled) setLoading(false)
@@ -223,9 +88,7 @@ export default function GestaoDispositivos() {
     if (!pendingDelete) return
     setDeleting(true)
     try {
-      if (!isMockDeviceId(pendingDelete.id)) {
-        await deleteSalonDevice(pendingDelete.id)
-      }
+      await deleteSalonDevice(pendingDelete.id)
       setDevicesData((current) => {
         if (!current) return current
         return buildDevicesResponse(

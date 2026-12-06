@@ -37,6 +37,10 @@ export interface SalonTabletSettings {
   waiter_call_locations: string[]
   waiter_call_reasons: Array<{ id: string; label: string }>
   waiter_call_extra_items: Array<{ id: string; label: string }>
+
+  welcome_message: string | null
+  auto_return_seconds: number
+  idle_lock_seconds: number
 }
 
 export type SalonTabletSettingsPatch = Partial<SalonTabletSettings>

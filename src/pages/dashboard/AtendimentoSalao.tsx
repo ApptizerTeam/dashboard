@@ -1,8 +1,10 @@
 import { useParams } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import ConfiguracoesGerais from '@/pages/dashboard/ConfiguracoesGerais'
+import CustomizacaoSalao from '@/pages/dashboard/CustomizacaoSalao'
 import GestaoDispositivos from '@/pages/dashboard/GestaoDispositivos'
 import Design from '@/pages/dashboard/Design'
+import OperacaoMesas from '@/pages/dashboard/OperacaoMesas'
 import { useSalonEdit } from '@/contexts/SalonEditContext'
 import { SalonSaveBar } from '@/components/salon/SalonSaveBar'
 
@@ -16,25 +18,6 @@ const SECTIONS = [
 
 type SectionSlug = (typeof SECTIONS)[number]
 
-const SECTION_COPY: Record<
-  Exclude<
-    SectionSlug,
-    'configuracoes-gerais' | 'gestao-de-dispositivos' | 'design'
-  >,
-  { title: string; description: string }
-> = {
-  'operacao-de-mesas': {
-    title: 'Operação de Mesas',
-    description:
-      'Gerencie mesas, status e fluxo de operação no salão — em breve.',
-  },
-  customizacao: {
-    title: 'Customização',
-    description:
-      'Personalize comportamentos e opções do atendimento no salão — em breve.',
-  },
-}
-
 export default function AtendimentoSalao() {
   const { section } = useParams()
   const { dirty, saving, save } = useSalonEdit()
@@ -44,7 +27,9 @@ export default function AtendimentoSalao() {
       : 'configuracoes-gerais'
   ) as SectionSlug
 
-  const showFloatingSave = dirty && activeSlug === 'configuracoes-gerais'
+  const showFloatingSave =
+    dirty &&
+    (activeSlug === 'configuracoes-gerais' || activeSlug === 'customizacao')
 
   return (
     <div className={cn(showFloatingSave && 'pb-24')}>
@@ -54,16 +39,11 @@ export default function AtendimentoSalao() {
         <GestaoDispositivos />
       ) : activeSlug === 'design' ? (
         <Design />
-      ) : (
-        <section className="rounded-lg border border-zinc-200 bg-white px-6 py-16 text-center shadow-sm">
-          <h2 className="text-lg font-semibold text-zinc-900">
-            {SECTION_COPY[activeSlug].title}
-          </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-zinc-500">
-            {SECTION_COPY[activeSlug].description}
-          </p>
-        </section>
-      )}
+      ) : activeSlug === 'operacao-de-mesas' ? (
+        <OperacaoMesas />
+      ) : activeSlug === 'customizacao' ? (
+        <CustomizacaoSalao />
+      ) : null}
 
       {showFloatingSave && (
         <SalonSaveBar
