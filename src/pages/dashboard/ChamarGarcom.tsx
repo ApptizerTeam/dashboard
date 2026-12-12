@@ -361,6 +361,14 @@ function CriteriaModal({
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+
+  useEffect(() => {
     let cancelled = false
     setLoading(true)
     setLoadError(null)
@@ -427,87 +435,97 @@ function CriteriaModal({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
       <button
         type="button"
-        className="absolute inset-0 bg-black/40"
         aria-label="Fechar"
+        className="absolute inset-0 cursor-default bg-black/40"
         onClick={onClose}
       />
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Critérios do Chamar Garçom"
-        className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+        aria-labelledby="criteria-modal-title"
+        className="relative z-10 flex max-h-[92vh] w-full max-w-[640px] flex-col overflow-hidden rounded-lg bg-white shadow-xl"
       >
-        <div className="flex items-center justify-between border-b border-zinc-100 px-4 py-3">
-          <h2 className="text-base font-semibold text-zinc-900">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-4">
+          <h2
+            id="criteria-modal-title"
+            className="text-lg font-semibold text-zinc-800"
+          >
             Critérios do Chamar Garçom
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
             aria-label="Fechar"
+            className="cursor-pointer text-zinc-400 transition-colors hover:text-zinc-600"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
-          {loading ? (
-            <p className="py-8 text-center text-sm text-zinc-400">Carregando…</p>
-          ) : loadError ? (
-            <div className="space-y-3 py-6 text-center">
-              <p className="text-sm text-zinc-600">{loadError}</p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setReloadKey((k) => k + 1)}
-              >
-                Tentar de novo
-              </Button>
-            </div>
-          ) : (
-            <>
-              <EditableList
-                title="Motivos"
-                hint="Opções com checkbox no tablet."
-                items={reasons}
-                onRemove={(id) =>
-                  setReasons((prev) => prev.filter((r) => r.id !== id))
-                }
-                value={newReason}
-                onChangeValue={setNewReason}
-                onAdd={addReason}
-                placeholder="Novo motivo"
-              />
-              <EditableList
-                title="Itens extras"
-                hint="Itens com quantidade (ex.: copo extra)."
-                items={extraItems}
-                onRemove={(id) =>
-                  setExtraItems((prev) => prev.filter((i) => i.id !== id))
-                }
-                value={newItem}
-                onChangeValue={setNewItem}
-                onAdd={addItem}
-                placeholder="Novo item"
-              />
-            </>
-          )}
-        </div>
+        {loading ? (
+          <p className="px-6 py-16 text-center text-sm text-zinc-500">
+            Carregando critérios...
+          </p>
+        ) : loadError ? (
+          <div className="space-y-4 px-6 py-12 text-center">
+            <p className="text-sm text-zinc-600">{loadError}</p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+            >
+              Tentar de novo
+            </Button>
+          </div>
+        ) : (
+          <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+            <EditableList
+              title="Motivos"
+              hint="Opções com checkbox no tablet."
+              items={reasons}
+              onRemove={(id) =>
+                setReasons((prev) => prev.filter((r) => r.id !== id))
+              }
+              value={newReason}
+              onChangeValue={setNewReason}
+              onAdd={addReason}
+              placeholder="Novo motivo"
+            />
+            <EditableList
+              title="Itens extras"
+              hint="Itens com quantidade (ex.: copo extra)."
+              items={extraItems}
+              onRemove={(id) =>
+                setExtraItems((prev) => prev.filter((i) => i.id !== id))
+              }
+              value={newItem}
+              onChangeValue={setNewItem}
+              onAdd={addItem}
+              placeholder="Novo item"
+            />
+          </div>
+        )}
 
-        <div className="flex justify-end gap-2 border-t border-zinc-100 px-4 py-3">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancelar
+        <div className="flex justify-end gap-2 border-t border-zinc-200 bg-zinc-50 px-6 py-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            className="h-10 cursor-pointer border-zinc-300 bg-white px-5 text-zinc-800 hover:bg-zinc-50"
+          >
+            FECHAR
           </Button>
           <Button
             type="button"
             disabled={loading || saving || !!loadError}
             onClick={() => void handleSave()}
+            className="h-10 cursor-pointer bg-blue-600 px-6 text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {saving ? 'Salvando…' : 'Salvar'}
+            {saving ? 'Salvando...' : 'SALVAR'}
           </Button>
         </div>
       </div>
@@ -536,22 +554,25 @@ function EditableList({
   placeholder: string
 }) {
   return (
-    <section className="space-y-2">
+    <section className="space-y-3">
       <div>
-        <h3 className="text-sm font-semibold text-zinc-900">{title}</h3>
-        <p className="text-xs text-zinc-500">{hint}</p>
+        <h3 className="text-sm font-semibold text-zinc-800">{title}</h3>
+        <p className="mt-0.5 text-xs text-zinc-500">{hint}</p>
       </div>
-      <ul className="space-y-1.5">
-        {items.map((item) => (
+      <ul className="overflow-hidden rounded-lg border border-zinc-200">
+        {items.map((item, index) => (
           <li
             key={item.id}
-            className="flex items-center justify-between gap-2 rounded-md border border-zinc-200 px-3 py-2 text-sm"
+            className={cn(
+              'flex items-center justify-between gap-2 bg-white px-4 py-2.5 text-sm',
+              index > 0 && 'border-t border-zinc-100'
+            )}
           >
             <span className="truncate text-zinc-700">{item.label}</span>
             <button
               type="button"
               onClick={() => onRemove(item.id)}
-              className="rounded p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600"
               aria-label={`Remover ${item.label}`}
             >
               <Trash2 size={14} />
@@ -559,8 +580,8 @@ function EditableList({
           </li>
         ))}
         {items.length === 0 ? (
-          <li className="rounded-md border border-dashed border-zinc-200 px-3 py-3 text-center text-xs text-zinc-400">
-            Nenhum item
+          <li className="bg-zinc-50 px-4 py-6 text-center text-sm text-zinc-400">
+            Nenhum item cadastrado
           </li>
         ) : null}
       </ul>
@@ -569,6 +590,7 @@ function EditableList({
           value={value}
           onChange={(e) => onChangeValue(e.target.value)}
           placeholder={placeholder}
+          className="h-10 border-zinc-300"
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault()
@@ -576,9 +598,14 @@ function EditableList({
             }
           }}
         />
-        <Button type="button" variant="outline" onClick={onAdd} className="gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onAdd}
+          className="h-10 cursor-pointer gap-1.5 border-zinc-300 bg-white px-4 text-zinc-800 hover:bg-zinc-50"
+        >
           <Plus size={14} />
-          Add
+          Adicionar
         </Button>
       </div>
     </section>
