@@ -42,9 +42,16 @@ export interface SalonTabletSettings {
   auto_return_seconds: number
   idle_lock_seconds: number
   proactive_survey_enabled: boolean
+  /** Somente leitura: senha do dono já definida. */
+  owner_pin_configured: boolean
 }
 
-export type SalonTabletSettingsPatch = Partial<SalonTabletSettings>
+export type SalonTabletSettingsPatch = Partial<
+  Omit<SalonTabletSettings, 'owner_pin_configured'>
+> & {
+  /** Nova senha (4–12 dígitos). null remove. */
+  owner_pin?: string | null
+}
 
 export async function getSalonTabletSettings(): Promise<SalonTabletSettings> {
   const { data } = await api.get<{ settings: SalonTabletSettings }>(

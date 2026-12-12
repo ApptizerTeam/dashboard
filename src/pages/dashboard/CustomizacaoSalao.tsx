@@ -13,7 +13,11 @@ import {
 type Draft = Pick<
   SalonTabletSettings,
   'welcome_message' | 'auto_return_seconds' | 'idle_lock_seconds'
->
+> & {
+  owner_pin_configured: boolean
+  owner_pin: string
+  clear_owner_pin: boolean
+}
 
 export default function CustomizacaoSalao() {
   const { setDirty, registerSaveHandler } = useSalonEdit()
@@ -34,6 +38,9 @@ export default function CustomizacaoSalao() {
           welcome_message: settings.welcome_message ?? null,
           auto_return_seconds: settings.auto_return_seconds ?? 20,
           idle_lock_seconds: settings.idle_lock_seconds ?? 0,
+          owner_pin_configured: Boolean(settings.owner_pin_configured),
+          owner_pin: '',
+          clear_owner_pin: false,
         }
         setSaved(slice)
         setDraft(slice)
@@ -65,15 +72,27 @@ export default function CustomizacaoSalao() {
       const current = draftRef.current
       if (!current) return
       try {
-        const next = await updateSalonTabletSettings({
+        const pin = current.owner_pin.trim()
+        const patch: Parameters<typeof updateSalonTabletSettings>[0] = {
           welcome_message: current.welcome_message?.trim() || null,
           auto_return_seconds: current.auto_return_seconds,
           idle_lock_seconds: current.idle_lock_seconds,
-        })
+        }
+        if (current.clear_owner_pin) {
+          patch.owner_pin = null
+        } else if (/^\d{4,12}$/.test(pin)) {
+          patch.owner_pin = pin
+        } else if (pin) {
+          throw new Error('A senha do dono deve ter entre 4 e 12 dígitos.')
+        }
+        const next = await updateSalonTabletSettings(patch)
         const slice: Draft = {
           welcome_message: next.welcome_message ?? null,
           auto_return_seconds: next.auto_return_seconds,
           idle_lock_seconds: next.idle_lock_seconds,
+          owner_pin_configured: Boolean(next.owner_pin_configured),
+          owner_pin: '',
+          clear_owner_pin: false,
         }
         setSaved(slice)
         setDraft(slice)
@@ -105,12 +124,68 @@ export default function CustomizacaoSalao() {
           Customização
         </h2>
         <p className="mt-1 text-sm text-zinc-500">
-          Mensagens e tempos do tablet no salão. Visual (tema, cores, logo)
-          fica em Design.
+          Mensagens, senha do dono e tempos do tablet no salão. Visual (tema,
+          cores, logo) fica em Design.
         </p>
       </div>
 
       <section className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5 shadow-sm">
+        <div className="space-y-2">
+          <Label htmlFor="owner_pin">Senha do dono (trocar mesa no tablet)</Label>
+          <Input
+            id="owner_pin"
+            type="password"
+            inputMode="numeric"
+            autoComplete="new-password"
+            value={draft.owner_pin}
+            maxLength={12}
+            placeholder={
+              draft.owner_pin_configured
+                ? '•••• (deixe em branco para manter)'
+                : 'Ex.: 1234'
+            }
+            disabled={draft.clear_owner_pin}
+            onChange={(e) =>
+              setDraft((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      owner_pin: e.target.value.replace(/\D/g, '').slice(0, 12),
+                      clear_owner_pin: false,
+                    }
+                  : prev
+              )
+            }
+          />
+          <p className="text-xs text-zinc-400">
+            Só o dono com essa senha altera o número da mesa no tablet. Use 4 a
+            12 dígitos.
+            {draft.owner_pin_configured
+              ? ' Status atual: senha já configurada.'
+              : ' Status atual: ainda sem senha.'}
+          </p>
+          {draft.owner_pin_configured ? (
+            <label className="flex items-center gap-2 text-sm text-zinc-600">
+              <input
+                type="checkbox"
+                checked={draft.clear_owner_pin}
+                onChange={(e) =>
+                  setDraft((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          clear_owner_pin: e.target.checked,
+                          owner_pin: e.target.checked ? '' : prev.owner_pin,
+                        }
+                      : prev
+                  )
+                }
+              />
+              Remover senha do dono
+            </label>
+          ) : null}
+        </div>
+
         <div className="space-y-2">
           <Label htmlFor="welcome_message">Mensagem de boas-vindas</Label>
           <Input
