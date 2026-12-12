@@ -64,10 +64,11 @@ function slugify(label: string): string {
 function paymentLabel(method: string | null): string | null {
   if (!method) return null
   const map: Record<string, string> = {
-    cash: 'Dinheiro',
-    credit: 'Crédito',
-    debit: 'Débito',
-    pix: 'PIX',
+    cashier: 'No caixa',
+    cash: 'Dinheiro na mesa',
+    credit: 'Crédito na mesa',
+    debit: 'Débito na mesa',
+    pix: 'PIX na mesa',
   }
   return map[method] ?? method
 }

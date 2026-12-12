@@ -37,12 +37,15 @@ function qrImageUrl(payload: string): string {
   return `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=10&data=${encodeURIComponent(payload)}`
 }
 
-function buildDevicesResponse(devices: SalonDevice[]): SalonDevicesResponse {
+function buildDevicesResponse(
+  devices: SalonDevice[],
+  latestAppVersion: string
+): SalonDevicesResponse {
   return {
     devices,
     tablets: devices.length,
     outdated: devices.filter((device) => device.outdated).length,
-    latest_app_version: '2.10.6',
+    latest_app_version: latestAppVersion,
   }
 }
 
@@ -70,7 +73,7 @@ export default function GestaoDispositivos() {
         }
       } catch (error) {
         if (!cancelled) {
-          setDevicesData(buildDevicesResponse([]))
+          setDevicesData(null)
           toast.error(
             getApiErrorMessage(error, 'Não foi possível carregar os dispositivos.')
           )
@@ -92,7 +95,8 @@ export default function GestaoDispositivos() {
       setDevicesData((current) => {
         if (!current) return current
         return buildDevicesResponse(
-          current.devices.filter((d) => d.id !== pendingDelete.id)
+          current.devices.filter((d) => d.id !== pendingDelete.id),
+          current.latest_app_version
         )
       })
       toast.success('Dispositivo removido.')

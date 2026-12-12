@@ -32,13 +32,26 @@ function formatNotificationWhen(iso: string): string {
   })
 }
 
+function paymentLabel(method: string | null): string | null {
+  if (!method) return null
+  const map: Record<string, string> = {
+    cashier: 'No caixa',
+    cash: 'Dinheiro na mesa',
+    credit: 'Crédito na mesa',
+    debit: 'Débito na mesa',
+    pix: 'PIX na mesa',
+  }
+  return map[method] ?? method
+}
+
 function toNotification(row: SalonServiceRequest): Notification {
   const isClose = row.request_type === 'close_account'
+  const pay = paymentLabel(row.payment_method)
   return {
     id: row.id,
     title: isClose ? 'Pedido de fechamento de conta' : 'O garçom foi chamado',
     body: isClose
-      ? `Mesa ${row.table_number}${row.payment_method ? ` · ${row.payment_method}` : ''}`
+      ? `Mesa ${row.table_number}${pay ? ` · ${pay}` : ''}`
       : `Garçom chamado na mesa ${row.table_number}${row.notes ? ` — ${row.notes}` : ''}`,
     createdAt: formatNotificationWhen(row.created_at),
     read: false,
