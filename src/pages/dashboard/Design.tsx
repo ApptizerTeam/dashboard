@@ -941,7 +941,7 @@ function LayoutSection({
 
       <RadioRow
         title="Layout do cardápio"
-        description="Defina como o cardápio será exibido pelo QR Code."
+        description="No tablet, os menus do Cardápio (Bebidas, Sobremesas etc.) sempre aparecem na lateral. Esta opção fica reservada para o cardápio via QR."
         options={[
           { value: 'single', label: 'Cardápio único' },
           { value: 'multiple', label: 'Múltiplos cardápios' },
