@@ -349,14 +349,12 @@ function CriteriaModal({
 }) {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [locations, setLocations] = useState<string[]>([])
   const [reasons, setReasons] = useState<Array<{ id: string; label: string }>>(
     []
   )
   const [extraItems, setExtraItems] = useState<
     Array<{ id: string; label: string }>
   >([])
-  const [newLocation, setNewLocation] = useState('')
   const [newReason, setNewReason] = useState('')
   const [newItem, setNewItem] = useState('')
 
@@ -366,7 +364,6 @@ function CriteriaModal({
       try {
         const settings = await getSalonTabletSettings()
         if (cancelled) return
-        setLocations(settings.waiter_call_locations ?? [])
         setReasons(settings.waiter_call_reasons ?? [])
         setExtraItems(settings.waiter_call_extra_items ?? [])
       } catch (error) {
@@ -387,7 +384,6 @@ function CriteriaModal({
     setSaving(true)
     try {
       const patch: Partial<SalonTabletSettings> = {
-        waiter_call_locations: locations,
         waiter_call_reasons: reasons,
         waiter_call_extra_items: extraItems,
       }
@@ -400,17 +396,6 @@ function CriteriaModal({
     } finally {
       setSaving(false)
     }
-  }
-
-  function addLocation() {
-    const label = newLocation.trim()
-    if (!label) return
-    if (locations.some((l) => l.toLowerCase() === label.toLowerCase())) {
-      toast.error('Esse local já existe.')
-      return
-    }
-    setLocations((prev) => [...prev, label])
-    setNewLocation('')
   }
 
   function addReason() {
@@ -470,18 +455,6 @@ function CriteriaModal({
             <p className="py-8 text-center text-sm text-zinc-400">Carregando…</p>
           ) : (
             <>
-              <EditableList
-                title="Locais"
-                hint="Aparecem no seletor do tablet."
-                items={locations.map((label) => ({ id: label, label }))}
-                onRemove={(id) =>
-                  setLocations((prev) => prev.filter((l) => l !== id))
-                }
-                value={newLocation}
-                onChangeValue={setNewLocation}
-                onAdd={addLocation}
-                placeholder="Novo local"
-              />
               <EditableList
                 title="Motivos"
                 hint="Opções com checkbox no tablet."
