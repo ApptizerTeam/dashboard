@@ -177,27 +177,29 @@ export default function ChamarGarcom() {
         </div>
       </div>
 
-      <div className="flex gap-1 rounded-lg border border-zinc-200 bg-white p-1 w-fit">
-        {(
-          [
-            { id: 'call_waiter' as const, label: 'Chamados' },
-            { id: 'close_account' as const, label: 'Pedir a conta' },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={cn(
-              'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-              tab === item.id
-                ? 'bg-zinc-900 text-white'
-                : 'text-zinc-600 hover:bg-zinc-50'
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="border-b border-zinc-200">
+        <nav className="-mb-px flex flex-wrap gap-6">
+          {(
+            [
+              { id: 'call_waiter' as const, label: 'Chamados' },
+              { id: 'close_account' as const, label: 'Pedir a conta' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={cn(
+                'cursor-pointer border-b-2 pb-2.5 text-sm transition-colors',
+                tab === item.id
+                  ? 'border-violet-600 font-medium text-violet-700'
+                  : 'border-transparent text-zinc-500 hover:text-zinc-700'
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
