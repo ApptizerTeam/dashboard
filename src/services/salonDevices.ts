@@ -12,6 +12,8 @@ export interface SalonDevice {
   wifi_signal_pct: number | null
   tablet_time: string | null
   last_seen_at: string | null
+  status: 'active' | 'revoked'
+  revoked_at: string | null
   outdated: boolean
 }
 
@@ -19,6 +21,9 @@ export interface SalonDevicesResponse {
   devices: SalonDevice[]
   tablets: number
   outdated: number
+  seats_limit: number
+  seats_used: number
+  seats_available: number
   latest_app_version: string
 }
 
@@ -27,6 +32,9 @@ export interface SalonDeviceAccess {
   qr_payload: string
   download_url: string | null
   latest_app_version: string
+  seats_limit: number
+  seats_used: number
+  seats_available: number
 }
 
 export async function listSalonDevices(): Promise<SalonDevicesResponse> {
@@ -43,6 +51,13 @@ export async function deleteSalonDevice(deviceId: string): Promise<void> {
 export async function getSalonDeviceAccess(): Promise<SalonDeviceAccess> {
   const { data } = await api.get<SalonDeviceAccess>(
     '/restaurants/me/salon/device-access'
+  )
+  return data
+}
+
+export async function rotateSalonDeviceAccess(): Promise<SalonDeviceAccess> {
+  const { data } = await api.post<SalonDeviceAccess>(
+    '/restaurants/me/salon/device-access/rotate'
   )
   return data
 }

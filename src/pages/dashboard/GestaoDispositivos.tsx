@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Copy, Monitor, Trash2 } from 'lucide-react'
+import { Copy, Monitor, RefreshCw, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { toast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
@@ -9,6 +10,7 @@ import {
   deleteSalonDevice,
   getSalonDeviceAccess,
   listSalonDevices,
+  rotateSalonDeviceAccess,
   type SalonDevice,
   type SalonDeviceAccess,
   type SalonDevicesResponse,
@@ -37,26 +39,16 @@ function qrImageUrl(payload: string): string {
   return `https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=10&data=${encodeURIComponent(payload)}`
 }
 
-function buildDevicesResponse(
-  devices: SalonDevice[],
-  latestAppVersion: string
-): SalonDevicesResponse {
-  return {
-    devices,
-    tablets: devices.length,
-    outdated: devices.filter((device) => device.outdated).length,
-    latest_app_version: latestAppVersion,
-  }
-}
-
 export default function GestaoDispositivos() {
   const [loading, setLoading] = useState(true)
   const [devicesData, setDevicesData] = useState<SalonDevicesResponse | null>(
     null
   )
   const [access, setAccess] = useState<SalonDeviceAccess | null>(null)
-  const [pendingDelete, setPendingDelete] = useState<SalonDevice | null>(null)
-  const [deleting, setDeleting] = useState(false)
+  const [pendingRevoke, setPendingRevoke] = useState<SalonDevice | null>(null)
+  const [revoking, setRevoking] = useState(false)
+  const [rotating, setRotating] = useState(false)
+  const [pendingRotate, setPendingRotate] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -87,24 +79,63 @@ export default function GestaoDispositivos() {
     }
   }, [])
 
-  async function confirmDelete() {
-    if (!pendingDelete) return
-    setDeleting(true)
+  async function confirmRevoke() {
+    if (!pendingRevoke) return
+    setRevoking(true)
     try {
-      await deleteSalonDevice(pendingDelete.id)
+      await deleteSalonDevice(pendingRevoke.id)
       setDevicesData((current) => {
         if (!current) return current
-        return buildDevicesResponse(
-          current.devices.filter((d) => d.id !== pendingDelete.id),
-          current.latest_app_version
+        const devices = current.devices.map((device) =>
+          device.id === pendingRevoke.id
+            ? {
+                ...device,
+                status: 'revoked' as const,
+                revoked_at: new Date().toISOString(),
+                wifi_status: 'offline' as const,
+              }
+            : device
         )
+        const seatsUsed = devices.filter((d) => d.status === 'active').length
+        return {
+          ...current,
+          devices,
+          tablets: seatsUsed,
+          seats_used: seatsUsed,
+          seats_available: Math.max(0, current.seats_limit - seatsUsed),
+          outdated: devices.filter((d) => d.status === 'active' && d.outdated)
+            .length,
+        }
       })
-      toast.success('Dispositivo removido.')
-      setPendingDelete(null)
+      setAccess((current) =>
+        current
+          ? {
+              ...current,
+              seats_used: Math.max(0, current.seats_used - 1),
+              seats_available: current.seats_available + 1,
+            }
+          : current
+      )
+      toast.success('Dispositivo revogado. Assento liberado.')
+      setPendingRevoke(null)
     } catch (error) {
-      toast.error(getApiErrorMessage(error, 'Erro ao remover dispositivo.'))
+      toast.error(getApiErrorMessage(error, 'Erro ao revogar dispositivo.'))
     } finally {
-      setDeleting(false)
+      setRevoking(false)
+    }
+  }
+
+  async function confirmRotate() {
+    setRotating(true)
+    try {
+      const next = await rotateSalonDeviceAccess()
+      setAccess(next)
+      toast.success('Novo QR Code gerado. O anterior não ativa mais tablets.')
+      setPendingRotate(false)
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Não foi possível renovar o token.'))
+    } finally {
+      setRotating(false)
     }
   }
 
@@ -126,48 +157,93 @@ export default function GestaoDispositivos() {
     window.open(access.download_url, '_blank', 'noopener,noreferrer')
   }
 
+  const seatsLimit = devicesData?.seats_limit ?? access?.seats_limit ?? 0
+  const seatsUsed = devicesData?.seats_used ?? access?.seats_used ?? 0
+  const seatsAvailable =
+    devicesData?.seats_available ?? access?.seats_available ?? 0
+
   return (
     <div className="space-y-5">
-      <h2 className="text-xl font-semibold tracking-tight text-zinc-900">
-        Gestão de Dispositivos
-      </h2>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <h2 className="text-xl font-semibold tracking-tight text-zinc-900">
+          Gestão de Dispositivos
+        </h2>
+        <div className="flex flex-wrap gap-4 text-sm text-zinc-600">
+          <span>
+            Assentos:{' '}
+            <span className="font-medium text-zinc-900">
+              {seatsUsed}/{seatsLimit}
+            </span>
+          </span>
+          <span>
+            Livres:{' '}
+            <span className="font-medium text-zinc-900">{seatsAvailable}</span>
+          </span>
+          {seatsLimit <= 0 ? (
+            <Link
+              to="/dashboard/loja/planos"
+              className="font-medium text-indigo-600 hover:text-indigo-700"
+            >
+              Contratar tablets
+            </Link>
+          ) : null}
+        </div>
+      </div>
 
       <AccessPanel
         loading={loading}
         access={access}
+        seatsAvailable={seatsAvailable}
         onCopyToken={() => {
           void copyToken()
         }}
         onDownload={handleDownload}
+        onRotate={() => setPendingRotate(true)}
       />
 
       <DevicesPanel
         loading={loading}
         data={devicesData}
-        onDelete={(device) => setPendingDelete(device)}
+        onRevoke={(device) => setPendingRevoke(device)}
       />
 
-      {pendingDelete && (
+      {pendingRevoke && (
         <ConfirmDialog
-          title="Remover dispositivo"
+          title="Revogar dispositivo"
           message={
             <>
-              Remover{' '}
+              Revogar{' '}
               <span className="font-medium">
-                {pendingDelete.device_name ||
-                  pendingDelete.local_label ||
+                {pendingRevoke.device_name ||
+                  pendingRevoke.local_label ||
                   'este dispositivo'}
               </span>
-              ? Ele precisará autenticar novamente para voltar a funcionar.
+              ? O tablet para de funcionar na hora e o assento volta a ficar
+              livre para outro aparelho.
             </>
           }
-          confirmLabel="REMOVER"
-          busy={deleting}
+          confirmLabel="REVOGAR"
+          busy={revoking}
           onCancel={() => {
-            if (!deleting) setPendingDelete(null)
+            if (!revoking) setPendingRevoke(null)
           }}
           onConfirm={() => {
-            void confirmDelete()
+            void confirmRevoke()
+          }}
+        />
+      )}
+
+      {pendingRotate && (
+        <ConfirmDialog
+          title="Renovar QR Code"
+          message="O QR/token atual deixa de ativar novos tablets. Os já ativados continuam até serem revogados."
+          confirmLabel="RENOVAR"
+          busy={rotating}
+          onCancel={() => {
+            if (!rotating) setPendingRotate(false)
+          }}
+          onConfirm={() => {
+            void confirmRotate()
           }}
         />
       )}
@@ -178,13 +254,17 @@ export default function GestaoDispositivos() {
 function AccessPanel({
   loading,
   access,
+  seatsAvailable,
   onCopyToken,
   onDownload,
+  onRotate,
 }: {
   loading: boolean
   access: SalonDeviceAccess | null
+  seatsAvailable: number
   onCopyToken: () => void
   onDownload: () => void
+  onRotate: () => void
 }) {
   if (loading && !access) {
     return (
@@ -205,6 +285,11 @@ function AccessPanel({
             <p className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
               <Monitor size={16} className="shrink-0 text-zinc-400" />
               Compatível apenas com sistema Android
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-zinc-500">
+              Cada ativação consome 1 assento do plano. Livres agora:{' '}
+              <span className="font-medium text-zinc-800">{seatsAvailable}</span>
+              .
             </p>
           </div>
           <div className="mt-8">
@@ -241,8 +326,8 @@ function AccessPanel({
                 QR Code de autenticação
               </h3>
               <p className="text-sm leading-relaxed text-zinc-500">
-                Utilize a opção &apos;Logar com QR Code&apos; e escaneie para
-                autenticar seu acesso nos dispositivos.
+                No tablet, use &apos;Ativar com QR Code&apos; e escaneie para
+                ocupar um assento. Sem ativação o app não funciona.
               </p>
               <div className="flex items-center gap-2 rounded-md bg-indigo-50 px-3 py-2.5">
                 <p className="min-w-0 flex-1 truncate text-sm text-zinc-800">
@@ -261,6 +346,15 @@ function AccessPanel({
                   <Copy size={16} />
                 </button>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onRotate}
+                className="h-10 cursor-pointer gap-2 border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+              >
+                <RefreshCw size={14} />
+                Renovar QR Code
+              </Button>
             </div>
           </div>
         </section>
@@ -272,26 +366,38 @@ function AccessPanel({
 function DevicesPanel({
   loading,
   data,
-  onDelete,
+  onRevoke,
 }: {
   loading: boolean
   data: SalonDevicesResponse | null
-  onDelete: (device: SalonDevice) => void
+  onRevoke: (device: SalonDevice) => void
 }) {
   if (loading && !data) {
     return null
   }
 
-  const devices = data?.devices ?? []
+  const devices = (data?.devices ?? []).filter(
+    (device) => device.status === 'active'
+  )
 
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h3 className="text-lg font-semibold text-zinc-900">Dispositivos</h3>
+        <h3 className="text-lg font-semibold text-zinc-900">
+          Dispositivos ativos
+        </h3>
         <div className="flex flex-wrap gap-4 text-sm text-zinc-600">
           <span>
-            Tablets:{' '}
-            <span className="font-medium text-zinc-900">{data?.tablets ?? 0}</span>
+            Ativos:{' '}
+            <span className="font-medium text-zinc-900">
+              {data?.seats_used ?? 0}
+            </span>
+          </span>
+          <span>
+            Contratados:{' '}
+            <span className="font-medium text-zinc-900">
+              {data?.seats_limit ?? 0}
+            </span>
           </span>
           <span>
             Desatualizados:{' '}
@@ -306,11 +412,11 @@ function DevicesPanel({
         {devices.length === 0 ? (
           <div className="px-6 py-16 text-center">
             <p className="text-sm font-medium text-zinc-800">
-              Nenhum dispositivo cadastrado
+              Nenhum dispositivo ativo
             </p>
             <p className="mx-auto mt-1 max-w-md text-sm text-zinc-500">
-              Baixe o app Android e autentique com o QR Code acima para vincular
-              tablets ao salão.
+              Baixe o app Android e ative com o QR Code acima. Cada ativação usa
+              1 assento contratado.
             </p>
           </div>
         ) : (
@@ -340,13 +446,10 @@ function DevicesPanel({
                     Wi-Fi
                   </th>
                   <th className="px-3 py-3 text-left font-medium whitespace-nowrap">
-                    Wi-Fi (%)
-                  </th>
-                  <th className="px-3 py-3 text-left font-medium whitespace-nowrap">
                     Hora tablet
                   </th>
                   <th className="px-3 py-3 text-left font-medium whitespace-nowrap">
-                    Atualizar versão app
+                    Atualizar
                   </th>
                   <th className="px-3 py-3 text-right font-medium whitespace-nowrap">
                     <span className="sr-only">Ações</span>
@@ -391,9 +494,6 @@ function DevicesPanel({
                       {device.wifi_status === 'online' ? 'Online' : 'Offline'}
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap text-zinc-800">
-                      {dash(device.wifi_signal_pct)}
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap text-zinc-800">
                       {formatTabletTime(device.tablet_time)}
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
@@ -414,8 +514,8 @@ function DevicesPanel({
                     <td className="px-3 py-3 text-right whitespace-nowrap">
                       <button
                         type="button"
-                        aria-label="Remover dispositivo"
-                        onClick={() => onDelete(device)}
+                        aria-label="Revogar dispositivo"
+                        onClick={() => onRevoke(device)}
                         className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-zinc-200 text-zinc-500 hover:bg-zinc-50 hover:text-red-600"
                       >
                         <Trash2 size={15} />
