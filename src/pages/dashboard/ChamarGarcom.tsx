@@ -348,6 +348,7 @@ function CriteriaModal({
   onSaved: () => void
 }) {
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [reasons, setReasons] = useState<Array<{ id: string; label: string }>>(
     []
@@ -357,9 +358,12 @@ function CriteriaModal({
   >([])
   const [newReason, setNewReason] = useState('')
   const [newItem, setNewItem] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
+    setLoading(true)
+    setLoadError(null)
     ;(async () => {
       try {
         const settings = await getSalonTabletSettings()
@@ -367,10 +371,10 @@ function CriteriaModal({
         setReasons(settings.waiter_call_reasons ?? [])
         setExtraItems(settings.waiter_call_extra_items ?? [])
       } catch (error) {
-        toast.error(
+        if (cancelled) return
+        setLoadError(
           getApiErrorMessage(error, 'Não foi possível carregar os critérios.')
         )
-        onClose()
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -378,7 +382,7 @@ function CriteriaModal({
     return () => {
       cancelled = true
     }
-  }, [onClose])
+  }, [reloadKey])
 
   async function handleSave() {
     setSaving(true)
@@ -423,7 +427,7 @@ function CriteriaModal({
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
       <button
         type="button"
         className="absolute inset-0 bg-black/40"
@@ -453,6 +457,17 @@ function CriteriaModal({
         <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
           {loading ? (
             <p className="py-8 text-center text-sm text-zinc-400">Carregando…</p>
+          ) : loadError ? (
+            <div className="space-y-3 py-6 text-center">
+              <p className="text-sm text-zinc-600">{loadError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setReloadKey((k) => k + 1)}
+              >
+                Tentar de novo
+              </Button>
+            </div>
           ) : (
             <>
               <EditableList
@@ -489,7 +504,7 @@ function CriteriaModal({
           </Button>
           <Button
             type="button"
-            disabled={loading || saving}
+            disabled={loading || saving || !!loadError}
             onClick={() => void handleSave()}
           >
             {saving ? 'Salvando…' : 'Salvar'}
