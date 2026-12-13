@@ -275,89 +275,138 @@ function AccessPanel({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
-      <div className="grid lg:grid-cols-2">
-        <section className="flex flex-col justify-between border-b border-zinc-200 p-6 lg:border-b-0 lg:border-r">
-          <div>
-            <h3 className="text-base font-semibold text-zinc-900">
-              Baixe o aplicativo para iniciar a configuração
-            </h3>
-            <p className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
-              <Monitor size={16} className="shrink-0 text-zinc-400" />
-              Compatível apenas com sistema Android
-            </p>
-            <p className="mt-3 text-sm leading-relaxed text-zinc-500">
-              Cada ativação consome 1 assento do plano. Livres agora:{' '}
-              <span className="font-medium text-zinc-800">{seatsAvailable}</span>
-              .
-            </p>
-          </div>
-          <div className="mt-8">
-            <Button
-              type="button"
-              onClick={onDownload}
-              className="h-10 cursor-pointer bg-indigo-600 px-5 text-white hover:bg-indigo-700"
-            >
-              Baixar aplicativo
-            </Button>
-          </div>
-        </section>
-
-        <section className="p-6">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-            <div className="mx-auto shrink-0 sm:mx-0">
-              {access?.qr_payload ? (
-                <img
-                  src={qrImageUrl(access.qr_payload)}
-                  alt="QR Code de autenticação"
-                  width={180}
-                  height={180}
-                  className="h-[180px] w-[180px]"
-                />
-              ) : (
-                <div className="flex h-[180px] w-[180px] items-center justify-center bg-zinc-50 text-xs text-zinc-400">
-                  QR
-                </div>
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1 space-y-3">
+    <div className="space-y-4">
+      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+        <div className="grid lg:grid-cols-2">
+          <section className="flex flex-col justify-between border-b border-zinc-200 p-6 lg:border-b-0 lg:border-r">
+            <div>
               <h3 className="text-base font-semibold text-zinc-900">
-                QR Code de autenticação
+                Baixe o aplicativo para iniciar a configuração
               </h3>
-              <p className="text-sm leading-relaxed text-zinc-500">
-                No tablet, use &apos;Ativar com QR Code&apos; e escaneie para
-                ocupar um assento. Sem ativação o app não funciona.
+              <p className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
+                <Monitor size={16} className="shrink-0 text-zinc-400" />
+                Compatível apenas com sistema Android
               </p>
-              <div className="flex items-center gap-2 rounded-md bg-indigo-50 px-3 py-2.5">
-                <p className="min-w-0 flex-1 truncate text-sm text-zinc-800">
-                  <span className="font-medium">Token:</span>{' '}
-                  <span className="font-mono text-[13px]">
-                    {access?.token ?? '—'}
-                  </span>
-                </p>
-                <button
-                  type="button"
-                  aria-label="Copiar token"
-                  onClick={onCopyToken}
-                  disabled={!access?.token}
-                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-indigo-600 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Copy size={16} />
-                </button>
-              </div>
+              <p className="mt-3 text-sm leading-relaxed text-zinc-500">
+                Cada ativação consome 1 assento do plano. Livres agora:{' '}
+                <span className="font-medium text-zinc-800">
+                  {seatsAvailable}
+                </span>
+                .
+              </p>
+            </div>
+            <div className="mt-8">
               <Button
                 type="button"
-                variant="outline"
-                onClick={onRotate}
-                className="h-10 cursor-pointer gap-2 border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+                onClick={onDownload}
+                className="h-10 cursor-pointer bg-indigo-600 px-5 text-white hover:bg-indigo-700"
               >
-                <RefreshCw size={14} />
-                Renovar QR Code
+                Baixar aplicativo
               </Button>
             </div>
+          </section>
+
+          <section className="p-6">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+              <div className="mx-auto shrink-0 sm:mx-0">
+                {access?.qr_payload ? (
+                  <img
+                    src={qrImageUrl(access.qr_payload)}
+                    alt="QR Code de autenticação"
+                    width={180}
+                    height={180}
+                    className="h-[180px] w-[180px]"
+                  />
+                ) : (
+                  <div className="flex h-[180px] w-[180px] items-center justify-center bg-zinc-50 text-xs text-zinc-400">
+                    QR
+                  </div>
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-3">
+                <h3 className="text-base font-semibold text-zinc-900">
+                  QR Code de autenticação
+                </h3>
+                <p className="text-sm leading-relaxed text-zinc-500">
+                  No tablet, use &apos;Ativar com QR Code&apos; e escaneie para
+                  ocupar um assento. Sem ativação o app não funciona.
+                </p>
+                <div className="flex items-center gap-2 rounded-md bg-indigo-50 px-3 py-2.5">
+                  <p className="min-w-0 flex-1 truncate text-sm text-zinc-800">
+                    <span className="font-medium">Token:</span>{' '}
+                    <span className="font-mono text-[13px]">
+                      {access?.token ?? '—'}
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    aria-label="Copiar token"
+                    onClick={onCopyToken}
+                    disabled={!access?.token}
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-indigo-600 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Copy size={16} />
+                  </button>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onRotate}
+                  className="h-10 cursor-pointer gap-2 border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+                >
+                  <RefreshCw size={14} />
+                  Renovar QR Code
+                </Button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-5 p-6 sm:flex-row sm:items-start">
+          <div className="mx-auto shrink-0 sm:mx-0">
+            {access?.kiosk_setup_qr_payload ? (
+              <img
+                src={qrImageUrl(access.kiosk_setup_qr_payload)}
+                alt="QR Code de setup do quiosque"
+                width={180}
+                height={180}
+                className="h-[180px] w-[180px]"
+              />
+            ) : (
+              <div className="flex h-[180px] w-[180px] items-center justify-center bg-zinc-50 text-xs text-zinc-400">
+                QR
+              </div>
+            )}
           </div>
-        </section>
+          <div className="min-w-0 flex-1 space-y-3">
+            <h3 className="text-base font-semibold text-zinc-900">
+              Quiosque travado — setup por QR (sem cabo)
+            </h3>
+            <p className="text-sm leading-relaxed text-zinc-500">
+              Envie este QR ao restaurante. Não precisa de USB nem técnico no
+              local.
+            </p>
+            <ol className="list-decimal space-y-1 pl-4 text-sm leading-relaxed text-zinc-600">
+              <li>Tablet novo ou reset de fábrica (sem conta Google).</li>
+              <li>
+                Na tela inicial do Android, toque 6 vezes no mesmo ponto (abre
+                o leitor de QR).
+              </li>
+              <li>Escaneie este QR — o tablet instala o Apptizer e trava.</li>
+              <li>
+                Abra o app e ative com o QR de autenticação acima (assento).
+              </li>
+            </ol>
+            {!access?.kiosk_setup_qr_payload ? (
+              <p className="text-sm text-amber-700">
+                Setup por QR ainda não configurado no servidor (APK/checksum).
+              </p>
+            ) : null}
+          </div>
+        </div>
       </div>
     </div>
   )

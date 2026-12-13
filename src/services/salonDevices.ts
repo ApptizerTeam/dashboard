@@ -30,6 +30,8 @@ export interface SalonDevicesResponse {
 export interface SalonDeviceAccess {
   token: string
   qr_payload: string
+  /** QR Android Enterprise — Device Owner sem USB (tablet limpo). */
+  kiosk_setup_qr_payload: string | null
   download_url: string | null
   latest_app_version: string
   seats_limit: number
