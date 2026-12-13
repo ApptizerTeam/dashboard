@@ -502,7 +502,7 @@ function DevicesPanel({
                           type="button"
                           onClick={() =>
                             toast.info(
-                              'Solicite a atualização pelo app no tablet.'
+                              'O tablet busca a atualização sozinho. No aparelho, toque em Atualizar agora quando aparecer o aviso.'
                             )
                           }
                           className="cursor-pointer text-sm font-medium text-indigo-600 hover:text-indigo-700"
