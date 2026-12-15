@@ -92,3 +92,17 @@ export async function rotateLocalGatewayToken(): Promise<LocalGatewayRotateResul
   )
   return data
 }
+
+export async function getConsumerIntegrationStatus(): Promise<LocalGatewayStatus> {
+  const { data } = await api.get<LocalGatewayStatus>(
+    '/restaurants/me/salon/consumer-integration'
+  )
+  return data
+}
+
+export async function rotateConsumerIntegrationToken(): Promise<LocalGatewayRotateResult> {
+  const { data } = await api.post<LocalGatewayRotateResult>(
+    '/restaurants/me/salon/consumer-integration/rotate'
+  )
+  return data
+}

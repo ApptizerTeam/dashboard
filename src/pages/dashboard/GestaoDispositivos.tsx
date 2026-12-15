@@ -8,9 +8,11 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   deleteSalonDevice,
+  getConsumerIntegrationStatus,
   getLocalGatewayStatus,
   getSalonDeviceAccess,
   listSalonDevices,
+  rotateConsumerIntegrationToken,
   rotateLocalGatewayToken,
   rotateSalonDeviceAccess,
   type LocalGatewayStatus,
@@ -55,21 +57,29 @@ export default function GestaoDispositivos() {
   const [gateway, setGateway] = useState<LocalGatewayStatus | null>(null)
   const [gatewayTokenOnce, setGatewayTokenOnce] = useState<string | null>(null)
   const [rotatingGateway, setRotatingGateway] = useState(false)
+  const [consumer, setConsumer] = useState<LocalGatewayStatus | null>(null)
+  const [consumerTokenOnce, setConsumerTokenOnce] = useState<string | null>(
+    null
+  )
+  const [rotatingConsumer, setRotatingConsumer] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
       setLoading(true)
       try {
-        const [devices, deviceAccess, gatewayStatus] = await Promise.all([
-          listSalonDevices(),
-          getSalonDeviceAccess(),
-          getLocalGatewayStatus().catch(() => null),
-        ])
+        const [devices, deviceAccess, gatewayStatus, consumerStatus] =
+          await Promise.all([
+            listSalonDevices(),
+            getSalonDeviceAccess(),
+            getLocalGatewayStatus().catch(() => null),
+            getConsumerIntegrationStatus().catch(() => null),
+          ])
         if (!cancelled) {
           setDevicesData(devices)
           setAccess(deviceAccess)
           setGateway(gatewayStatus)
+          setConsumer(consumerStatus)
         }
       } catch (error) {
         if (!cancelled) {
@@ -195,6 +205,36 @@ export default function GestaoDispositivos() {
     }
   }
 
+  async function handleRotateConsumer() {
+    setRotatingConsumer(true)
+    try {
+      const result = await rotateConsumerIntegrationToken()
+      setConsumer({
+        configured: true,
+        token_prefix: result.token_prefix,
+        enabled: true,
+      })
+      setConsumerTokenOnce(result.token)
+      toast.success('Token Consumer/PDV gerado. Cole no Apptizer Local.')
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, 'Não foi possível gerar o token Consumer.')
+      )
+    } finally {
+      setRotatingConsumer(false)
+    }
+  }
+
+  async function copyConsumerToken() {
+    if (!consumerTokenOnce) return
+    try {
+      await navigator.clipboard.writeText(consumerTokenOnce)
+      toast.success('Token Consumer/PDV copiado.')
+    } catch {
+      toast.error('Não foi possível copiar o token.')
+    }
+  }
+
   const seatsLimit = devicesData?.seats_limit ?? access?.seats_limit ?? 0
   const seatsUsed = devicesData?.seats_used ?? access?.seats_used ?? 0
   const seatsAvailable =
@@ -249,6 +289,19 @@ export default function GestaoDispositivos() {
         }}
         onCopyToken={() => {
           void copyGatewayToken()
+        }}
+      />
+
+      <ConsumerPanel
+        loading={loading}
+        consumer={consumer}
+        freshToken={consumerTokenOnce}
+        rotating={rotatingConsumer}
+        onRotate={() => {
+          void handleRotateConsumer()
+        }}
+        onCopyToken={() => {
+          void copyConsumerToken()
         }}
       />
 
@@ -556,10 +609,81 @@ function LocalGatewayPanel({
           <RefreshCw size={14} className={rotating ? 'animate-spin' : undefined} />
           {gateway?.configured ? 'Gerar novo token do PC' : 'Gerar token do PC'}
         </Button>
-        <p className="text-xs text-zinc-400">
-          No PC: POST http://127.0.0.1:8787/local-gateway/token com{' '}
-          {`{ "token": "..." }`}
+        <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-zinc-500">
+          <li>Copie o token e no Apptizer Local use “Colar token do gateway”.</li>
+          <li>No menu da bandeja: “Adicionar impressora” (IP da LAN, porta 9100).</li>
+          <li>No cardápio, associe categoria/produto a essa impressora.</li>
+        </ol>
+      </div>
+    </div>
+  )
+}
+
+function ConsumerPanel({
+  loading,
+  consumer,
+  freshToken,
+  rotating,
+  onRotate,
+  onCopyToken,
+}: {
+  loading: boolean
+  consumer: LocalGatewayStatus | null
+  freshToken: string | null
+  rotating: boolean
+  onRotate: () => void
+  onCopyToken: () => void
+}) {
+  return (
+    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+      <div className="space-y-3 p-6">
+        <h3 className="text-base font-semibold text-zinc-900">
+          Token Consumer / PDV
+        </h3>
+        <p className="text-sm leading-relaxed text-zinc-500">
+          O Apptizer Local pode puxar pedidos da API Consumer e gravar em pasta
+          local para o PDV. Gere o token e cole no menu da bandeja (“Colar token
+          Consumer/PDV”).
         </p>
+        {loading && !consumer ? (
+          <p className="text-sm text-zinc-500">Carregando...</p>
+        ) : (
+          <p className="text-sm text-zinc-600">
+            Status:{' '}
+            <span className="font-medium text-zinc-900">
+              {consumer?.configured
+                ? `configurado (${consumer.token_prefix}…)`
+                : 'ainda não gerado'}
+            </span>
+          </p>
+        )}
+        {freshToken ? (
+          <div className="flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2.5">
+            <p className="min-w-0 flex-1 truncate font-mono text-[13px] text-zinc-800">
+              {freshToken}
+            </p>
+            <button
+              type="button"
+              aria-label="Copiar token Consumer"
+              onClick={onCopyToken}
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-amber-700 hover:bg-amber-100"
+            >
+              <Copy size={16} />
+            </button>
+          </div>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={rotating}
+          onClick={onRotate}
+          className="h-10 cursor-pointer gap-2 border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+        >
+          <RefreshCw size={14} className={rotating ? 'animate-spin' : undefined} />
+          {consumer?.configured
+            ? 'Gerar novo token Consumer'
+            : 'Gerar token Consumer'}
+        </Button>
       </div>
     </div>
   )
