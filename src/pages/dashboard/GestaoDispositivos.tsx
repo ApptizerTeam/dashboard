@@ -8,9 +8,12 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   deleteSalonDevice,
+  getLocalGatewayStatus,
   getSalonDeviceAccess,
   listSalonDevices,
+  rotateLocalGatewayToken,
   rotateSalonDeviceAccess,
+  type LocalGatewayStatus,
   type SalonDevice,
   type SalonDeviceAccess,
   type SalonDevicesResponse,
@@ -49,19 +52,24 @@ export default function GestaoDispositivos() {
   const [revoking, setRevoking] = useState(false)
   const [rotating, setRotating] = useState(false)
   const [pendingRotate, setPendingRotate] = useState(false)
+  const [gateway, setGateway] = useState<LocalGatewayStatus | null>(null)
+  const [gatewayTokenOnce, setGatewayTokenOnce] = useState<string | null>(null)
+  const [rotatingGateway, setRotatingGateway] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
       setLoading(true)
       try {
-        const [devices, deviceAccess] = await Promise.all([
+        const [devices, deviceAccess, gatewayStatus] = await Promise.all([
           listSalonDevices(),
           getSalonDeviceAccess(),
+          getLocalGatewayStatus().catch(() => null),
         ])
         if (!cancelled) {
           setDevicesData(devices)
           setAccess(deviceAccess)
+          setGateway(gatewayStatus)
         }
       } catch (error) {
         if (!cancelled) {
@@ -157,6 +165,36 @@ export default function GestaoDispositivos() {
     window.open(access.download_url, '_blank', 'noopener,noreferrer')
   }
 
+  async function handleRotateGateway() {
+    setRotatingGateway(true)
+    try {
+      const result = await rotateLocalGatewayToken()
+      setGateway({
+        configured: true,
+        token_prefix: result.token_prefix,
+        enabled: true,
+      })
+      setGatewayTokenOnce(result.token)
+      toast.success('Token do PC gerado. Copie e cole no Apptizer Local.')
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, 'Não foi possível gerar o token do PC.')
+      )
+    } finally {
+      setRotatingGateway(false)
+    }
+  }
+
+  async function copyGatewayToken() {
+    if (!gatewayTokenOnce) return
+    try {
+      await navigator.clipboard.writeText(gatewayTokenOnce)
+      toast.success('Token do PC copiado.')
+    } catch {
+      toast.error('Não foi possível copiar o token.')
+    }
+  }
+
   const seatsLimit = devicesData?.seats_limit ?? access?.seats_limit ?? 0
   const seatsUsed = devicesData?.seats_used ?? access?.seats_used ?? 0
   const seatsAvailable =
@@ -199,6 +237,19 @@ export default function GestaoDispositivos() {
         }}
         onDownload={handleDownload}
         onRotate={() => setPendingRotate(true)}
+      />
+
+      <LocalGatewayPanel
+        loading={loading}
+        gateway={gateway}
+        freshToken={gatewayTokenOnce}
+        rotating={rotatingGateway}
+        onRotate={() => {
+          void handleRotateGateway()
+        }}
+        onCopyToken={() => {
+          void copyGatewayToken()
+        }}
       />
 
       <DevicesPanel
@@ -365,48 +416,150 @@ function AccessPanel({
       </div>
 
       <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-5 p-6 sm:flex-row sm:items-start">
-          <div className="mx-auto shrink-0 sm:mx-0">
-            {access?.kiosk_setup_qr_payload ? (
-              <img
-                src={qrImageUrl(access.kiosk_setup_qr_payload)}
-                alt="QR Code de setup do quiosque"
-                width={180}
-                height={180}
-                className="h-[180px] w-[180px]"
-              />
-            ) : (
-              <div className="flex h-[180px] w-[180px] items-center justify-center bg-zinc-50 text-xs text-zinc-400">
-                QR
-              </div>
-            )}
-          </div>
-          <div className="min-w-0 flex-1 space-y-3">
-            <h3 className="text-base font-semibold text-zinc-900">
-              Quiosque travado — setup por QR (sem cabo)
-            </h3>
-            <p className="text-sm leading-relaxed text-zinc-500">
-              Envie este QR ao restaurante. Não precisa de USB nem técnico no
-              local.
+        <div className="space-y-3 p-6">
+          <h3 className="text-base font-semibold text-zinc-900">
+            Instalar o app no tablet
+          </h3>
+          <p className="text-sm leading-relaxed text-zinc-500">
+            O Google bloqueia apps próprios no setup por QR de fábrica (allowlist
+            Android Enterprise). Não use reset + QR de quiosque — vai falhar com
+            “algo deu errado”. O fluxo suportado é instalar o APK e ativar com o
+            QR de autenticação acima.
+          </p>
+          <ol className="list-decimal space-y-1 pl-4 text-sm leading-relaxed text-zinc-600">
+            <li>Baixe o APK no tablet (link abaixo).</li>
+            <li>Instale e abra o Apptizer.</li>
+            <li>Ative com o QR de autenticação (assento) desta página.</li>
+          </ol>
+          {access?.download_url ? (
+            <a
+              href={access.download_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex text-sm font-medium text-orange-600 underline-offset-2 hover:underline"
+            >
+              Baixar APK
+              {access.latest_app_version
+                ? ` (v${access.latest_app_version})`
+                : ''}
+            </a>
+          ) : (
+            <p className="text-sm text-amber-700">
+              Link do APK ainda não configurado no servidor.
             </p>
-            <ol className="list-decimal space-y-1 pl-4 text-sm leading-relaxed text-zinc-600">
-              <li>Tablet novo ou reset de fábrica (sem conta Google).</li>
-              <li>
-                Na tela inicial do Android, toque 6 vezes no mesmo ponto (abre
-                o leitor de QR).
-              </li>
-              <li>Escaneie este QR — o tablet instala o Apptizer e trava.</li>
-              <li>
-                Abra o app e ative com o QR de autenticação acima (assento).
-              </li>
-            </ol>
-            {!access?.kiosk_setup_qr_payload ? (
-              <p className="text-sm text-amber-700">
-                Setup por QR ainda não configurado no servidor (APK/checksum).
-              </p>
-            ) : null}
-          </div>
+          )}
         </div>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+        <div className="space-y-3 p-6">
+          <h3 className="text-base font-semibold text-zinc-900">
+            Servidor local no PC do salão
+          </h3>
+          <p className="text-sm leading-relaxed text-zinc-500">
+            Instale o Apptizer Local no computador do restaurante (mesma Wi‑Fi
+            dos tablets). Ele mantém o cardápio em cache e a fila de pedidos se
+            a internet cair — impressoras e operação passam por este PC.
+          </p>
+          <ol className="list-decimal space-y-1 pl-4 text-sm leading-relaxed text-zinc-600">
+            <li>Baixe e instale no PC Windows do salão.</li>
+            <li>Deixe o app na bandeja (ícone perto do relógio) ligado.</li>
+            <li>No tablet, mesma Wi‑Fi — Online aparece automaticamente.</li>
+          </ol>
+          {(() => {
+            const installerUrl =
+              access?.local_installer_url ||
+              'https://files.catbox.moe/10z37q.zip'
+            const installerVersion =
+              access?.local_installer_version || '0.2.1'
+            return (
+              <a
+                href={installerUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex text-sm font-medium text-orange-600 underline-offset-2 hover:underline"
+              >
+                Baixar Apptizer Local (Windows)
+                {installerVersion ? ` (v${installerVersion})` : ''}
+              </a>
+            )
+          })()}
+          <p className="text-xs text-zinc-400">
+            Arquivo ZIP com o instalador (.exe) para Windows.
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function LocalGatewayPanel({
+  loading,
+  gateway,
+  freshToken,
+  rotating,
+  onRotate,
+  onCopyToken,
+}: {
+  loading: boolean
+  gateway: LocalGatewayStatus | null
+  freshToken: string | null
+  rotating: boolean
+  onRotate: () => void
+  onCopyToken: () => void
+}) {
+  return (
+    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-sm">
+      <div className="space-y-3 p-6">
+        <h3 className="text-base font-semibold text-zinc-900">
+          Token do PC (impressoras)
+        </h3>
+        <p className="text-sm leading-relaxed text-zinc-500">
+          Depois de instalar o Apptizer Local, gere um token e cole no PC do
+          salão. Com isso o computador busca tickets de cozinha e imprime nas
+          impressoras da rede (porta 9100).
+        </p>
+        {loading && !gateway ? (
+          <p className="text-sm text-zinc-500">Carregando...</p>
+        ) : (
+          <p className="text-sm text-zinc-600">
+            Status:{' '}
+            <span className="font-medium text-zinc-900">
+              {gateway?.configured
+                ? `configurado (${gateway.token_prefix}…)`
+                : 'ainda não gerado'}
+            </span>
+          </p>
+        )}
+        {freshToken ? (
+          <div className="flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2.5">
+            <p className="min-w-0 flex-1 truncate font-mono text-[13px] text-zinc-800">
+              {freshToken}
+            </p>
+            <button
+              type="button"
+              aria-label="Copiar token do PC"
+              onClick={onCopyToken}
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-amber-700 hover:bg-amber-100"
+            >
+              <Copy size={16} />
+            </button>
+          </div>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={rotating}
+          onClick={onRotate}
+          className="h-10 cursor-pointer gap-2 border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50"
+        >
+          <RefreshCw size={14} className={rotating ? 'animate-spin' : undefined} />
+          {gateway?.configured ? 'Gerar novo token do PC' : 'Gerar token do PC'}
+        </Button>
+        <p className="text-xs text-zinc-400">
+          No PC: POST http://127.0.0.1:8787/local-gateway/token com{' '}
+          {`{ "token": "..." }`}
+        </p>
       </div>
     </div>
   )
