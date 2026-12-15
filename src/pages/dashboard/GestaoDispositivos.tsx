@@ -522,9 +522,9 @@ function AccessPanel({
           {(() => {
             const installerUrl =
               access?.local_installer_url ||
-              'https://files.catbox.moe/10z37q.zip'
+              'https://files.catbox.moe/vh70xo.zip'
             const installerVersion =
-              access?.local_installer_version || '0.2.1'
+              access?.local_installer_version || '0.2.2'
             return (
               <a
                 href={installerUrl}
