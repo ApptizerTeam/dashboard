@@ -510,21 +510,35 @@ function AccessPanel({
             Servidor local no PC do salão
           </h3>
           <p className="text-sm leading-relaxed text-zinc-500">
-            Instale o Apptizer Local no computador do restaurante (mesma Wi‑Fi
-            dos tablets). Ele mantém o cardápio em cache e a fila de pedidos se
-            a internet cair — impressoras e operação passam por este PC.
+            O tablet <span className="font-medium text-zinc-800">não precisa digitar IP</span> no
+            dia a dia. Com o Apptizer Local ligado no PC (mesma Wi‑Fi), o tablet
+            encontra sozinho e mostra Online. Impressoras e pedidos passam por
+            esse PC.
           </p>
-          <ol className="list-decimal space-y-1 pl-4 text-sm leading-relaxed text-zinc-600">
-            <li>Baixe e instale no PC Windows do salão.</li>
-            <li>Deixe o app na bandeja (ícone perto do relógio) ligado.</li>
-            <li>No tablet, mesma Wi‑Fi — Online aparece automaticamente.</li>
+          <ol className="list-decimal space-y-1.5 pl-4 text-sm leading-relaxed text-zinc-600">
+            <li>
+              Baixe e instale no <span className="font-medium">PC Windows do caixa</span>.
+            </li>
+            <li>
+              Abra o app, cole o <span className="font-medium">token do PC</span> (bloco
+              abaixo) e deixe na bandeja ligado.
+            </li>
+            <li>
+              No tablet: mesma Wi‑Fi → a pill Offline some sozinha (Online).
+            </li>
+            <li>
+              Se não achar: no tablet segure <span className="font-medium">MESA</span> →
+              liberar quiosque → <span className="font-medium">Servidor local</span> →{' '}
+              <span className="font-medium">Buscar</span>. O IP do PC aparece na tela
+              do Apptizer Local (Visão geral) só se precisar digitar na mão.
+            </li>
           </ol>
           {(() => {
             const installerUrl =
               access?.local_installer_url ||
-              'https://files.catbox.moe/vh70xo.zip'
+              'https://files.catbox.moe/ttd6dd.zip'
             const installerVersion =
-              access?.local_installer_version || '0.2.2'
+              access?.local_installer_version || '0.3.0'
             return (
               <a
                 href={installerUrl}
@@ -538,7 +552,8 @@ function AccessPanel({
             )
           })()}
           <p className="text-xs text-zinc-400">
-            Arquivo ZIP com o instalador (.exe) para Windows.
+            ZIP com o instalador (.exe). Cliente do salão configura por aqui +
+            tablet; o IP no PC é só fallback técnico.
           </p>
         </div>
       </div>
