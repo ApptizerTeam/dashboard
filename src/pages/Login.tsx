@@ -38,7 +38,7 @@ export default function Login() {
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#F15924] px-4 py-10">
       <div className="w-full max-w-[420px] rounded-2xl border border-[#F3E4D4] bg-white px-8 py-10 shadow-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <img src="/brand/logo.png" alt="Apptizer" className="h-24 w-auto" />
+          <img src="/brand/logo.png?v=2" alt="Apptizer" className="h-24 w-auto" />
           <p className="mt-3 text-sm font-medium text-[#252525]">E ponto.</p>
           <p className="mt-1 text-xs text-zinc-500">Tecnologia para food service.</p>
         </div>

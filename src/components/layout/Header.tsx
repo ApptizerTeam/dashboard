@@ -202,7 +202,7 @@ export function Header() {
           aria-label="Ir para o início"
         >
           <img
-            src="/brand/logo.png"
+            src="/brand/logo.png?v=2"
             alt="Apptizer"
             className={cn('h-11 w-auto', isDark && 'brightness-0 invert')}
           />
