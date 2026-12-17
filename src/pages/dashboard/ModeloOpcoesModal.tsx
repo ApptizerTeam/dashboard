@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Eye,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { toast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
+import { ACCEPTED_IMAGE_TYPES, ImageError, prepareImageUpload } from '@/lib/image'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -17,6 +18,7 @@ import {
   createOptionGroup,
   getOptionGroup,
   updateOptionGroup,
+  uploadOptionItemImage,
   type MenuOptionGroup,
   type MenuOptionPriceForm,
 } from '@/services/menu'
@@ -28,6 +30,8 @@ interface DraftItem {
   erp_code: string
   price: string
   is_visible: boolean
+  photo: { blob: Blob; preview: string } | null
+  existingImageUrl: string | null
   linkedSlots: Array<{ key: string; option_group_id: string }>
 }
 
@@ -46,6 +50,8 @@ function emptyItem(): DraftItem {
     erp_code: '',
     price: '',
     is_visible: true,
+    photo: null,
+    existingImageUrl: null,
     linkedSlots: [],
   }
 }
@@ -139,6 +145,7 @@ export function ModeloOpcoesModal({
   const [selectedByDefault, setSelectedByDefault] = useState(false)
   const [erpFilter, setErpFilter] = useState('')
   const [items, setItems] = useState<DraftItem[]>([])
+  const fileInputs = useRef<Record<string, HTMLInputElement | null>>({})
 
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
@@ -147,6 +154,15 @@ export function ModeloOpcoesModal({
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
   }, [onClose])
+
+  useEffect(
+    () => () => {
+      items.forEach((item) => {
+        if (item.photo) URL.revokeObjectURL(item.photo.preview)
+      })
+    },
+    [items]
+  )
 
   useEffect(() => {
     if (!groupId) {
@@ -175,6 +191,8 @@ export function ModeloOpcoesModal({
             erp_code: item.erp_code ?? '',
             price: (item.price_cents / 100).toFixed(2).replace('.', ','),
             is_visible: item.is_visible,
+            photo: null,
+            existingImageUrl: item.image_url,
             linkedSlots: item.linked_option_group_ids.map((id) => ({
               key: crypto.randomUUID(),
               option_group_id: id,
@@ -197,6 +215,27 @@ export function ModeloOpcoesModal({
 
   function updateItem(key: string, patch: Partial<DraftItem>) {
     setItems((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)))
+  }
+
+  async function pickPhoto(key: string, event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const blob = await prepareImageUpload(file)
+      const preview = URL.createObjectURL(blob)
+      setItems((prev) =>
+        prev.map((item) => {
+          if (item.key !== key) return item
+          if (item.photo) URL.revokeObjectURL(item.photo.preview)
+          return { ...item, photo: { blob, preview }, existingImageUrl: null }
+        })
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof ImageError ? error.message : 'Não foi possível processar a imagem.'
+      )
+    }
   }
 
   const filteredItems = erpFilter.trim()
@@ -240,9 +279,30 @@ export function ModeloOpcoesModal({
     }
 
     try {
-      const saved = groupId
+      let saved = groupId
         ? await updateOptionGroup(groupId, payload)
         : await createOptionGroup(payload)
+
+      const savedItems = saved.items ?? []
+      const draftsWithPhoto = items.filter((item) => item.name.trim() && item.photo)
+
+      for (let index = 0; index < draftsWithPhoto.length; index += 1) {
+        const draft = draftsWithPhoto[index]!
+        const match = savedItems.find(
+          (item) =>
+            item.name === draft.name.trim() &&
+            item.sort_order ===
+              items.filter((row) => row.name.trim()).findIndex((row) => row.key === draft.key)
+        ) ?? savedItems[items.filter((row) => row.name.trim()).findIndex((row) => row.key === draft.key)]
+
+        if (match && draft.photo) {
+          await uploadOptionItemImage(saved.id, match.id, draft.photo.blob)
+        }
+      }
+
+      if (draftsWithPhoto.length > 0) {
+        saved = await getOptionGroup(saved.id)
+      }
 
       toast.success(groupId ? 'Modelo atualizado.' : 'Modelo criado.')
       onSaved(saved)
@@ -373,13 +433,64 @@ export function ModeloOpcoesModal({
               />
 
               <div className="space-y-3">
-                {filteredItems.map((item) => (
+                {filteredItems.map((item) => {
+                  const preview = item.photo?.preview ?? item.existingImageUrl
+                  return (
                     <div
                       key={item.key}
                       className="rounded-md border border-zinc-200 bg-zinc-50/50 p-3"
                     >
                       <div className="flex gap-3">
                         <GripVertical size={16} className="mt-2 shrink-0 text-zinc-300" />
+                        <div className="w-[88px] shrink-0">
+                          <input
+                            ref={(el) => {
+                              fileInputs.current[item.key] = el
+                            }}
+                            type="file"
+                            accept={ACCEPTED_IMAGE_TYPES}
+                            className="hidden"
+                            onChange={(event) => void pickPhoto(item.key, event)}
+                          />
+                          {preview ? (
+                            <button
+                              type="button"
+                              onClick={() => fileInputs.current[item.key]?.click()}
+                              className="h-[72px] w-[72px] overflow-hidden rounded-md border border-zinc-200"
+                            >
+                              <img
+                                src={preview}
+                                alt=""
+                                className="h-full w-full object-cover"
+                              />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => fileInputs.current[item.key]?.click()}
+                              className="flex h-[72px] w-[72px] cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-sky-300 bg-sky-50 text-[9px] font-semibold tracking-wide text-sky-700 uppercase hover:bg-sky-100"
+                            >
+                              <Plus size={14} />
+                              Adicionar
+                              <br />
+                              foto
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateItem(item.key, {
+                                linkedSlots: [
+                                  ...item.linkedSlots,
+                                  { key: crypto.randomUUID(), option_group_id: '' },
+                                ],
+                              })
+                            }
+                            className="mt-1 cursor-pointer text-xs text-blue-600 hover:text-blue-700"
+                          >
+                            + Vincular opcional
+                          </button>
+                        </div>
 
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="grid grid-cols-[1fr_120px_80px] gap-1.5">
@@ -416,21 +527,6 @@ export function ModeloOpcoesModal({
                             placeholder="Descrição da Opção"
                             className="h-8 border-zinc-300 bg-white"
                           />
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateItem(item.key, {
-                                linkedSlots: [
-                                  ...item.linkedSlots,
-                                  { key: crypto.randomUUID(), option_group_id: '' },
-                                ],
-                              })
-                            }
-                            className="cursor-pointer text-xs text-blue-600 hover:text-blue-700"
-                          >
-                            + Vincular opcional
-                          </button>
 
                           {item.linkedSlots.length > 0 && (
                             <div className="flex flex-col gap-2 pt-1">
@@ -509,7 +605,8 @@ export function ModeloOpcoesModal({
                         </div>
                       </div>
                     </div>
-                ))}
+                  )
+                })}
               </div>
 
               <div className="mt-3 flex flex-col items-start gap-3">
