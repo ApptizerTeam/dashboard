@@ -403,9 +403,12 @@ function AccessPanel({
               <Button
                 type="button"
                 onClick={onDownload}
-                className="h-10 cursor-pointer bg-indigo-600 px-5 text-white hover:bg-indigo-700"
+                className="h-10 cursor-pointer rounded-full bg-indigo-600 px-6 text-white hover:bg-indigo-700"
               >
                 Baixar aplicativo
+                {access?.latest_app_version
+                  ? ` (v${access.latest_app_version})`
+                  : ''}
               </Button>
             </div>
           </section>
@@ -419,10 +422,10 @@ function AccessPanel({
                     alt="QR Code de autenticação"
                     width={180}
                     height={180}
-                    className="h-[180px] w-[180px]"
+                    className="h-[180px] w-[180px] rounded-2xl border border-zinc-200 bg-white p-2 shadow-sm"
                   />
                 ) : (
-                  <div className="flex h-[180px] w-[180px] items-center justify-center bg-zinc-50 text-xs text-zinc-400">
+                  <div className="flex h-[180px] w-[180px] items-center justify-center rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 text-xs text-zinc-400">
                     QR
                   </div>
                 )}
@@ -489,7 +492,7 @@ function AccessPanel({
               href={access.download_url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex text-sm font-medium text-orange-600 underline-offset-2 hover:underline"
+              className="inline-flex h-10 items-center rounded-full bg-[#E94B3C] px-5 text-sm font-medium text-white hover:bg-[#D03F32]"
             >
               Baixar APK
               {access.latest_app_version
@@ -544,7 +547,7 @@ function AccessPanel({
                 href={installerUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex text-sm font-medium text-orange-600 underline-offset-2 hover:underline"
+                className="inline-flex h-10 items-center rounded-full bg-[#E94B3C] px-5 text-sm font-medium text-white hover:bg-[#D03F32]"
               >
                 Baixar Apptizer Local (Windows)
                 {installerVersion ? ` (v${installerVersion})` : ''}
